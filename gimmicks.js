@@ -175,7 +175,7 @@ function vices(s, events, dt) {
     if (e.type === 'smoke' && s.cigs > 0) {
       s.cigs--;
       s.smoking = RULES.smokeTime;
-      say(events, s.free ? 'CIGARETTE' : `CIGARETTE \u00B7 ${s.cigs} LEFT`);
+      say(events, s.free ? 'CIGARETTE' : `CIGARETTE \u00B7 ${s.cigs} DRAGS LEFT`);
     } else if (e.type === 'drink' && s.bottles > 0 && (s.free || (s.drunk || 0) < RULES.drunkMax)) {
       s.bottles--;
       s.sipping = 3;

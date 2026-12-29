@@ -46,6 +46,7 @@
   #warn { left: 0; right: 0; top: 78%; text-align: center; color: #ffcf4a; }
   #ring { position: absolute; left: 81%; top: 81%; transform: translate(-50%, -50%); text-align: center; color: #ffe066; pointer-events: none; opacity: .7; white-space: nowrap; font-size: .8em; } /* low and to the side: the road stays clear */
   #ring svg { display: block; width: clamp(76px, 15vh, 128px); margin: 0 auto; filter: drop-shadow(0 0 3px #000); }
+  body.playing:not(.touch):is(.driver, .free) #guide { top: 13%; } /* the driver's view has no side bar, so keep off the speed */
   #warn.bad { color: #ff3b30; animation: blink 1s steps(1) infinite; }
   #timecode { right: 8%; bottom: 9%; }
   /* a frozen picture must read as the camera choking, not the computer: something keeps moving */
@@ -343,7 +344,7 @@ F2.0</span>
     <span><b>A D</b> steer</span><span><b>W</b> gas</span>
     <span><b>S</b> brake</span><span><b>SPACE</b> handbrake</span>
     <span><b>SHIFT</b> boost</span><span><b>F</b> high beams</span><span><b>T</b> weather</span>
-    <span class="vice"><b>Z</b> smoke</span><span class="vice"><b>X</b> drink</span><span class="vice"><b>J &uarr;</b> <span class="jname">cart</span> (double tap: cart blinker, Geek Bar trick)</span><span class="vice"><b>&larr; &rarr;</b> switch cart, Geek Bar, joint</span><span><b>M</b> sound</span><span class="desk-only"><b>Q E</b> gears (manual)</span>
+    <span class="vice"><b>Z</b> smoke</span><span class="vice"><b>X</b> drink</span><span class="vice"><b>J &uarr;</b> <span class="jname">cart</span> (double tap: cart blinker, Geek Bar trick)</span><span class="vice"><b>&larr; &rarr;</b> switch cart, Geek Bar, joint, cigarette, beer</span><span><b>M</b> sound</span><span class="desk-only"><b>Q E</b> gears (manual)</span>
     <span><b>ESC P</b> pause</span>
   </div>
   <p id="hint">Turn and hold Space to throw the rear out, then countersteer to catch it.</p>

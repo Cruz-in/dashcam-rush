@@ -300,22 +300,27 @@ export function createCockpit(camera) {
   const char = matte(0x17110d), gold = gloss(0xd2ab4a, 110, { specular: 0xfff0c0 }), steel = gloss(0xc9ced8, 140, { specular: 0xffffff });
 
   // a cigarette: printed paper, cork filter with gold bands, a column of ash and the ring still burning under it
-  stick(0.025, 0.025, 0.3, 0.05, wrap('#f4f1e8', (g) => {
+  const cigEnd = new THREE.Group(); // ash, char and embers: whatever burns
+  cigEnd.name = 'burnt';
+  cig.add(cigEnd);
+  const cigPaper = stick(0.025, 0.025, 0.3, 0.05, wrap('#f4f1e8', (g) => {
     for (let y = -0.44; y < 0.5; y += 0.11) line(g, [[-0.5, y], [0.5, y]], 0.006, '#e4e0d4');
     line(g, [[0.21, -0.5], [0.23, 0.5]], 0.008, '#d8d3c4');
     g.save(); g.scale(0.3, 1); write(g, 'CAMEL', 0, -0.35, 0.11, '#1f7a3a'); g.restore();
     speckle(g, 90, ['#ebe7db'], 0.003, 0.008);
-  }, { emissive: 0x2b2a24 }), cig).rotation.y = Math.PI; // the print faces you
+  }, { emissive: 0x2b2a24 }), cig);
+  cigPaper.name = 'body';
+  cigPaper.rotation.y = Math.PI; // the print faces you
   stick(0.0262, 0.0262, 0.13, -0.165, wrap('#d28f45', (g) => speckle(g, 420, ['#a8652a', '#efbd74', '#8d5220'], 0.006, 0.022), { emissive: 0x241608 }), cig);
   for (const y of [-0.104, -0.118]) ring(0.0264, 0.0018, y, gloss(0x1f9a4a, 110, { emissive: 0x062a12 }), cig);
   dot(0.0065, 0, -0.165, 0.025, gloss(0x2fd8a0, 160, { emissive: 0x0a4a30 }), cig);
   ring(0.0185, 0.003, -0.23, matte(0xece4d4), cig);
-  ring(0.0248, 0.0028, 0.2, char, cig);
-  stick(0.019, 0.0245, 0.048, 0.228, ash, cig);
-  scatter(Array.from({ length: 9 }, () => [0.006 + 0.004 * chance(), (chance() - 0.5) * 0.028, 0.25 + 0.006 * chance(), (chance() - 0.5) * 0.028]), ash, cig);
+  ring(0.0248, 0.0028, 0.2, char, cigEnd);
+  stick(0.019, 0.0245, 0.048, 0.228, ash, cigEnd);
+  scatter(Array.from({ length: 9 }, () => [0.006 + 0.004 * chance(), (chance() - 0.5) * 0.028, 0.25 + 0.006 * chance(), (chance() - 0.5) * 0.028]), ash, cigEnd);
 
   // a joint: a hand-rolled cone, green showing through the paper, a rolled card tip and a ragged lit end
-  stick(0.047, 0.021, 0.36, 0.035, wrap('#e9e2c9', (g) => {
+  const jointPaper = stick(0.047, 0.021, 0.36, 0.035, wrap('#e9e2c9', (g) => {
     speckle(g, 130, ['#b9bd8e', '#a3a873', '#cfc9a4'], 0.008, 0.034);
     for (let i = 0; i < 46; i++) {
       const x = chance() - 0.5, y = chance() - 0.5;
@@ -323,6 +328,7 @@ export function createCockpit(camera) {
     }
     line(g, [[-0.14, -0.5], [0.02, 0, 0.2, 0.5]], 0.012, '#c4bb9b');
   }, { emissive: 0x2a281c }), joint);
+  jointPaper.name = 'body';
   stick(0.0215, 0.019, 0.08, -0.185, wrap('#c4a677', (g) => {
     for (let y = -0.45; y < 0.5; y += 0.16) line(g, [[-0.5, y], [0.5, y + 0.05]], 0.02, '#a98a5b');
     speckle(g, 160, ['#dcc496', '#8f7248'], 0.004, 0.012);
@@ -372,9 +378,10 @@ export function createCockpit(camera) {
   ring(0.016, 0.002, 0.327, steel, cart);
 
   const embers = [
-    dot(0.012, 0, 0.253, 0, lit(0xff6a1a, { transparent: true }), cig), ring(0.0242, 0.0022, 0.206, lit(0xff5a10, { transparent: true }), cig),
+    dot(0.012, 0, 0.253, 0, lit(0xff6a1a, { transparent: true }), cigEnd), ring(0.0242, 0.0022, 0.206, lit(0xff5a10, { transparent: true }), cigEnd),
     dot(0.022, 0, 0.251, 0, lit(0xff6a1a, { transparent: true }), burnt), ring(0.0438, 0.003, 0.223, lit(0xff5a10, { transparent: true }), burnt),
   ];
+  for (const ember of embers) ember.name = 'ember';
   // the end that goes between your lips sits at each one's origin in the hand
   cig.position.y = 0.23;
   joint.position.y = 0.225;
@@ -559,6 +566,7 @@ export function createCockpit(camera) {
   const onDash = { beer: beer.clone(), cart: cart.clone(), bar: geek.clone(), joint: joint.clone() };
   onDash.cart.getObjectByName('count').visible = false;
   onDash.joint.getObjectByName('burnt').visible = false;
+  for (const o of [...onDash.joint.getObjectByName('burnt').children]) if (o.name === 'ember') o.removeFromParent(); // nothing on the dash is lit
   onDash.joint.getObjectByName('twist').visible = true;
   dash.add(...Object.values(onDash));
 
@@ -672,7 +680,7 @@ export function createCockpit(camera) {
     for (const o of done) o.removeFromParent();
     for (const [material, list] of lots) add(mergeGeometries(list), material, group);
   };
-  for (const thing of [...hands, ...Object.values(onDash), pack]) bake(thing);
+  for (const thing of [...hands, onDash.beer, onDash.cart, onDash.bar, pack]) bake(thing);
 
   // show something so that it lands at x, y on screen, this big
   const place = (object, x, y, z, size) => { object.position.copy(at(x, y, z)); object.scale.setScalar(size * shrink(z)); };
@@ -687,7 +695,40 @@ export function createCockpit(camera) {
   onDash.cart.rotation.z = onDash.bar.rotation.z = Math.PI;
   onDash.joint.rotation.z = -Math.PI / 2 + 0.12;
   // how each sits in your hand when you are not using it: where its mouth end is, from the fist, and its lean
-  const HELD = { cart: { x: -0.06, y: 0.33, z: 2.85, size: 0.85 }, bar: { x: -0.03, y: 0.27, z: 2.95, size: 0.95 }, joint: { x: -0.02, y: -0.1, z: 0.35, size: 1 } };
+  // each drag eats a quarter of what is left to smoke; at the filter, the next one you light is fresh
+  const burn = { cig: 0, joint: 0 }, drag = { cig: 0, joint: 0 }, worn = { cig: -1, joint: -1 };
+  const wear = () => {
+    if (worn.cig !== burn.cig) {
+      const left = 1 - 0.85 * burn.cig, paper = cig.getObjectByName('body');
+      paper.scale.y = left;
+      paper.position.y = -0.1 + 0.15 * left; // the filter end stays put
+      cig.getObjectByName('burnt').position.y = -0.3 * (1 - left);
+      worn.cig = burn.cig;
+    }
+    if (Math.abs(worn.joint - burn.joint) > 0.01 || (burn.joint === 0 && worn.joint !== 0)) {
+      const left = 1 - 0.85 * burn.joint, wide = 0.021 + 0.026 * left; // a cone: narrower where it has burned to
+      const shape = new THREE.CylinderGeometry(wide, 0.021, 0.36 * left, 32);
+      jointPaper.geometry.dispose();
+      for (const thing of [joint, onDash.joint]) {
+        const paper = thing.getObjectByName('body'), end = thing.getObjectByName('burnt');
+        paper.geometry = shape;
+        paper.position.y = -0.145 + 0.18 * left;
+        end.scale.set(wide / 0.047, 1, wide / 0.047);
+        end.position.y = -0.36 * (1 - left);
+      }
+      worn.joint = burn.joint;
+    }
+  };
+  const smokeDown = (which, remaining, dt) => {
+    if (remaining > 0) {
+      if (!drag[which]) { // a new drag
+        if (burn[which] > 0.99) burn[which] = 0;
+        drag[which] = 0.25 / remaining;
+      }
+      burn[which] = Math.min(1, burn[which] + drag[which] * dt);
+    } else drag[which] = 0;
+  };
+  const HELD = { cig: { x: 0, y: 0.13, z: 1.0, size: 0.95 }, cart: { x: -0.06, y: 0.33, z: 2.85, size: 0.85 }, bar: { x: -0.03, y: 0.27, z: 2.95, size: 0.95 }, joint: { x: -0.02, y: -0.1, z: 0.35, size: 1 } };
   const items = { cig, cart, bar: geek, joint };
   let turn = 0, raised = 0, inside = false;
   const last = {};
@@ -698,6 +739,8 @@ export function createCockpit(camera) {
       for (const c of clouds) { c.age = c.life; c.m.visible = false; }
       for (const m of [...rings, ...ghost]) { m.visible = false; m.userData.age = 9; }
       breath = drew = ringsLeft = 0;
+      burn.cig = burn.joint = drag.cig = drag.joint = 0;
+      wear();
       haunt = 9;
       wasDrawing = wasLifted = false;
     },
@@ -712,7 +755,8 @@ export function createCockpit(camera) {
       const { hands: steer = 0, speed = 0, rpm = 900, boost = 1, smoking = 0, toking = 0, sipping = 0, hold = null, secs = 0, blinker = false, trick = null, dark = false, now = 0, dt = 0 } = Object.assign(last, { dt: 0 }, changes);
       const k = DEPTH * Math.tan((camera.fov * Math.PI) / 360);
       cabin.position.z = -DEPTH;
-      cabin.scale.set(k * Math.min(1, camera.aspect / (4 / 3)), k, DEPTH * PERSPECTIVE); // narrow screens keep the door mirror
+      // narrow screens squeeze in to keep the door mirror; past about 16:9 the cabin stretches to reach the sides
+      cabin.scale.set(k * (camera.aspect < 4 / 3 ? camera.aspect / (4 / 3) : Math.max(1, camera.aspect / 1.75)), k, DEPTH * PERSPECTIVE);
       turn = -steer * 1.5;
       wheel.rotation.z = turn;
       const values = { speed, rpm: rpm / 1000, boost };
@@ -723,7 +767,7 @@ export function createCockpit(camera) {
       const drawing = pen && toking > 0; // held to your lips for the whole hit
       const holding = inside && !!hold && !drinking && !(smoking > 0); // the right hand keeps it, off the wheel
       const kind = smoking > 0 ? 'cig' : (holding || toking > 0) && hold ? hold : 'cig';
-      const held = kind === 'cig' ? null : HELD[kind];
+      const held = smoking > 0 ? null : HELD[kind]; // lit, a cigarette sits as it always has
       const lifting = drinking || drawing || (puffing && Math.sin(now * 0.0021) > -0.2);
       raised = dt ? raised + (Number(lifting) - raised) * Math.min(1, 6 * dt) : Number(lifting);
       const mix = (from, to) => from + (to - from) * raised;
@@ -745,8 +789,14 @@ export function createCockpit(camera) {
       smoke.visible = holding || (puffing && !drinking && (inside || raised > 0.05));
       for (const [name, item] of Object.entries(items)) item.visible = name === kind;
       glow.material.opacity = drawing ? 0.75 + 0.25 * Math.sin(now * 0.02) : 0.15;
-      burnt.visible = toking > 0;
+      smokeDown('cig', smoking, dt);
+      smokeDown('joint', kind === 'joint' ? toking : 0, dt);
+      wear();
+      cigEnd.visible = smoking > 0 || burn.cig > 0; // a new one has no ash on it
+      burnt.visible = toking > 0 || burn.joint > 0;
       twist.visible = !burnt.visible;
+      onDash.joint.getObjectByName('burnt').visible = burn.joint > 0;
+      onDash.joint.getObjectByName('twist').visible = !burn.joint;
       // in the fingers until you use it, then in your mouth, which is just under the bottom of the picture:
       // the far end points away down the road
       const from = held ? { x: on.x + held.x, y: on.y + held.y, z: on.z + 0.08, lean: held.z, size: held.size } : { x: on.x + 0.05, y: on.y + 0.04, z: on.z + 0.08, lean: 1.2, size: 0.7 };
@@ -761,17 +811,21 @@ export function createCockpit(camera) {
       freshener.rotation.z = Math.sin(now / 640) * 0.07 + Math.sin(now / 190) * 0.012;
       // whatever is in your hand is not on the dash
       dash.visible = !!hold;
-      onDash.beer.visible = !drinking;
+      onDash.beer.visible = !bottle.visible;
       for (const name of ['cart', 'bar', 'joint']) onDash[name].visible = !(smoke.visible && kind === name);
-      bottle.visible = drinking && raised > 0.02;
+      const holdsBeer = holding && hold === 'beer';
+      bottle.visible = holdsBeer || (drinking && raised > 0.02);
       // the lip in your mouth, the bottom of it up in front of your eyes
       place(bottle, mix(on.x - 0.05, MOUTH.x), mix(on.y + 0.4, MOUTH.y), mix(on.z, MOUTH.z), mix(0.6, 1.3));
       bottle.rotation.set(mix(0, -0.75), 0, mix(0, 3.04));
-      for (const ember of embers) ember.material.opacity = 0.6 + 0.4 * Math.sin(now * 0.012);
+      for (const ember of embers) {
+        ember.visible = puffing; // unlit while you only hold it
+        ember.material.opacity = 0.6 + 0.4 * Math.sin(now * 0.012);
+      }
       puffs.forEach((p, i) => {
         p.visible = !drawing && puffing; // nothing comes off a vape until you breathe out
         const age = (now * 0.00035 + i / puffs.length) % 1;
-        p.position.set(Math.sin(age * 5 + i) * 0.08, 0.5 + age * 0.62, 0);
+        p.position.set(Math.sin(age * 5 + i) * 0.08, 0.5 + age * 0.62 - 0.26 * burn[kind === 'joint' ? 'joint' : 'cig'], 0);
         p.scale.setScalar(0.4 + age * 2.2);
         p.material.opacity = 0.5 * (1 - age);
       });

@@ -687,7 +687,8 @@ const crisp = () => !pixelLook && document.body.classList.contains('free');
 function resize() {
   // (a phone keeps a strip either side of the picture for the thumbs)
   const room = document.body.classList.contains('touch') ? innerWidth - 2 * Math.round(Math.min(160, innerWidth * 0.2)) : innerWidth;
-  const width = Math.min(room, Math.round((innerHeight * 4) / 3)), bar = Math.floor((innerWidth - width) / 2);
+  // the dashcam records 4:3; from the driver's seat you get the whole window
+  const width = grade.uniforms.clean.value ? room : Math.min(room, Math.round((innerHeight * 4) / 3)), bar = Math.floor((innerWidth - width) / 2);
   renderer.setSize(width, innerHeight);
   renderer.domElement.style.left = `${bar}px`;
   document.documentElement.style.setProperty('--bar', `${bar}px`);
@@ -724,9 +725,10 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyM') sound.mute();
   // left and right flick through what J lights, once your hand is free
-  if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && running && !paused && game.modes.vices && !(game.toking > 0)) {
+  if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && running && !paused && game.modes.vices) {
+    const had = jay;
     pickJ(e.code === 'ArrowRight' ? 1 : -1);
-    toast(J_NAMES[jay].toUpperCase(), 1);
+    if (jay !== had) toast(J_NAMES[jay].toUpperCase(), 1);
   }
   if (e.code === 'KeyH') toggleGuide();
   if (e.code === 'KeyT') {
@@ -834,7 +836,7 @@ function readInput() {
   const steer = (key('KeyD') ? 1 : 0) - (key('KeyA') ? 1 : 0);
   const brake = key('KeyS', 'ArrowDown');
   // on a touch screen the gas is held for you unless you brake
-  const input = { steer, gas: key('KeyW') || (touchScreen && !brake), brake, boost: key('ShiftLeft', 'ShiftRight'), handbrake: key('Space'), flash: key('KeyF'), smoke: key('KeyZ'), drink: key('KeyX'), joint: key('KeyJ', 'ArrowUp') };
+  const input = { steer, gas: key('KeyW') || (touchScreen && !brake), brake, boost: key('ShiftLeft', 'ShiftRight'), handbrake: key('Space'), flash: key('KeyF'), smoke: key('KeyZ') || (jay === 'cig' && key('KeyJ', 'ArrowUp')), drink: key('KeyX') || (jay === 'beer' && key('KeyJ', 'ArrowUp')), joint: jay !== 'cig' && jay !== 'beer' && key('KeyJ', 'ArrowUp') };
   const byHand = modes.manual && !touchScreen; // no gear buttons on a phone
   if (byHand) input.gear = paddleGear;
   game.modes.manual = byHand;
@@ -895,7 +897,10 @@ function applyFx() {
   look();
   cockpit.visible = cam.driver;
   glass.show(fx.glass, !cam.driver);
-  grade.uniforms.clean.value = cam.driver ? 1 : 0;
+  if (!!grade.uniforms.clean.value !== !!cam.driver) {
+    grade.uniforms.clean.value = cam.driver ? 1 : 0;
+    resize(); // the frame changes shape with the view
+  }
   camera.position.x = cam.driver ? -0.34 : 0; // the driver's seat; set here too, for switching while paused
   if (cam.driver) cockpit.update({ hold: inHand });
   showWorth();
@@ -1229,13 +1234,14 @@ function draw() {
 // ---------- game modes ----------
 // the chase and the truck squeeze are always on, unless it is free mode
 let free = platform.get('dashcam-free') === 'on';
-const J_NAMES = { cart: 'cart', bar: 'geek bar', joint: 'joint' };
+const J_NAMES = { cart: 'cart', bar: 'geek bar', joint: 'joint', cig: 'cigarette', beer: 'beer' };
 let jay = J_NAMES[platform.get('dashcam-j')] ? platform.get('dashcam-j') : 'cart'; // what J lights up; changeable from pause too
 $('j-pick').addEventListener('click', (e) => {
   e.currentTarget.blur();
   pickJ(1);
 });
 function pickJ(by) {
+  if (running && (game.toking > 0 || game.smoking > 0 || game.sipping > 0)) return; // your hand is busy
   const all = Object.keys(J_NAMES);
   jay = all[(all.indexOf(jay) + by + all.length) % all.length];
   platform.set('dashcam-j', jay);
@@ -1244,7 +1250,7 @@ function pickJ(by) {
 }
 const applyModes = () => {
   game.free = free;
-  game.cart = jay !== 'joint'; // both vapes hit the same way
+  game.cart = jay === 'cart' || jay === 'bar'; // both vapes hit the same way
   game.pen = jay;
   for (const el of document.querySelectorAll('.jname')) el.textContent = J_NAMES[jay];
   $('joint-button').textContent = jay === 'bar' ? 'BAR' : jay.toUpperCase();
