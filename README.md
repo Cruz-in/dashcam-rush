@@ -1,0 +1,44 @@
+# Dashcam Rush
+
+Cut through night traffic on the freeway. Pass cars close to score, chain passes for a combo, spend the boost you earn.
+
+## Run it
+
+It needs a small local server (opening `index.html` directly won't work) and internet, because three.js loads from a CDN.
+
+```
+python -m http.server 8794
+```
+
+Then open http://localhost:8794. No install, no build.
+
+## Files
+
+| File | What's in it |
+|---|---|
+| `logic.js` | Rules: speed, traffic, crashes, near misses. **Tuning numbers are at the top.** |
+| `physics.js` | How the car handles: lane-change speed, drift angle, body lean. **Knobs at the top.** |
+| `collide.js` | Contact: shoving, PIT spins, rear-end hits, car weights. **Knobs at the top.** |
+| `bake.js` | Light baking: soft shadows and glow worked out once at load |
+| `cars.js` | Car bodies, wheels and shadows |
+| `hood.js` | What the dashcam sees of your own car: hood and wipers |
+| `scenery.js` | Tunnels, overpasses, sound walls, gas station |
+| `snow.js` | Falling snow |
+| `sound.js` | All the sound, generated as you play |
+| `glass.js` | Snow on the windshield and on the lens |
+| `assets/` | Night reflections for the cars from [Poly Haven](https://polyhaven.com), CC0 |
+| `game.js` | Looks, the dashcam effects, sound and controls |
+| `index.html` | Menu and on-screen numbers |
+| `test.mjs` | Checks the rules: `node test.mjs` |
+
+## Building it together
+
+One of you takes `logic.js` (how it plays), the other `game.js` (how it looks), so you rarely edit the same file.
+
+## Driving it
+
+W gas, S brake, A/D steer, Space handbrake, Shift boost, M sound, T snow / rain / clear, Q less glow.
+
+Only the handbrake breaks the rear loose; countersteer to catch it. Hitting a car costs health, more the faster the hit, and the run ends when the thin bar at the top left is empty. The dashcam stutters, tears and drops bitrate now and then on purpose: its warnings on screen mean it is the camera, not your computer.
+
+Ideas for next: more player cars, police chase, day and rain toggles, two-player ghost race, leaderboard.
