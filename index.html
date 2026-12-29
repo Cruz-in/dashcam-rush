@@ -148,6 +148,7 @@
   #touch .pad button { position: static; }
   #touch .left { left: 0; }
   #touch .left button { width: calc((var(--bar, 0px) - 20px) / 2); height: 46vh; font-size: 28px; }
+  body.driver #touch .left button { height: min(46vh, calc(100dvh - 204px - env(safe-area-inset-top))); } /* room for JOINT above */
   #touch .right { right: 0; flex-direction: column; }
   #touch .right button { width: calc(var(--bar, 0px) - 18px); }
   #touch #boost-button { height: 19vh; min-height: 48px; border-color: #ffcf4a; color: #ffcf4a;
@@ -157,9 +158,10 @@
     background: radial-gradient(ellipse 38% 26% at 50% 57%, #fff6dcd9, #fff6dc40 55%, transparent 100%); }
   #beam.on { opacity: 1; transition: none; }
   #touch #flash-button { top: max(8px, env(safe-area-inset-top)); left: 9px; width: calc(var(--bar, 0px) - 18px); height: 44px; }
-  #touch :is(#smoke-button, #drink-button) { left: 9px; width: calc(var(--bar, 0px) - 18px); height: 40px; }
+  #touch :is(#smoke-button, #drink-button, #joint-button) { left: 9px; width: calc(var(--bar, 0px) - 18px); height: 40px; }
   #touch #smoke-button { top: calc(max(8px, env(safe-area-inset-top)) + 50px); }
   #touch #drink-button { top: calc(max(8px, env(safe-area-inset-top)) + 96px); }
+  #touch #joint-button { top: calc(max(8px, env(safe-area-inset-top)) + 142px); }
   #touch #drift-button { height: 21vh; min-height: 52px; }
   #touch #brake-button { height: 29vh; min-height: 64px; border-color: #ff5a50; color: #ff8a82; }
   #touch #pause-button { top: max(8px, env(safe-area-inset-top)); right: 9px; width: calc(var(--bar, 0px) - 18px); height: 44px; }
@@ -181,6 +183,14 @@
   body.touch #device button { min-width: 40%; min-height: 64px; }
   body.choosing #screen :is(#msg, #stats, #go, .extra) { display: none; }
   body:not(.choosing) #device { display: none; }
+  /* the two ways to play, picked before a run */
+  #style { display: flex; gap: 10px; justify-content: center; max-width: 520px; }
+  #style[hidden], body.choosing #style { display: none; }
+  #style button { flex: 1; font-size: 12px; line-height: 1.35; padding: 8px 10px; border: 1px solid #fff5; opacity: .65; }
+  #style button b { display: block; font-size: 15px; color: #ffcf4a; margin-bottom: 3px; }
+  #style button[aria-pressed="true"] { opacity: 1; border-color: #ffcf4a; background: #ffcf4a22; }
+  body:not(.driver) .vice { display: none; }
+  body.touch .desk-only { display: none; }
   #device { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
   #device p { width: 100%; opacity: 1; }
   #rotate { display: none; position: fixed; inset: 0; z-index: 9; place-content: center; text-align: center; padding: 20px; background: #05070d; font: 700 20px 'OCR A Extended', Consolas, monospace; }
@@ -228,13 +238,14 @@ F2.0</span>
 <div id="cop" aria-hidden="true"></div>
 <aside id="guide" aria-label="Controls">
   <button type="button" id="guide-toggle" aria-controls="guide-list" aria-expanded="true">HIDE CONTROLS (H)</button>
-  <ul id="guide-list"><li><b>W</b>gas</li><li><b>S</b>brake</li><li><b>A D</b>steer</li><li><b>SPACE</b>handbrake</li><li><b>SHIFT</b>boost</li><li><b>F</b>high beams</li><li><b>C</b>view</li><li><b>Z</b>smoke</li><li><b>X</b>drink</li><li><b>T</b>weather</li><li><b>M</b>sound</li><li><b>P</b>pause</li></ul>
+  <ul id="guide-list"><li><b>W</b>gas</li><li><b>S</b>brake</li><li><b>A D</b>steer</li><li><b>SPACE</b>handbrake</li><li><b>SHIFT</b>boost</li><li><b>F</b>high beams</li><li class="vice"><b>Z</b>smoke</li><li class="vice"><b>X</b>drink</li><li class="vice"><b>J</b>joint</li><li><b>T</b>weather</li><li><b>M</b>sound</li><li><b>Q E</b>gears</li><li><b>P</b>pause</li></ul>
 </aside>
 <div id="touch">
   <button type="button" id="pause-button" aria-label="Pause">&#10074;&#10074;</button>
   <button type="button" data-key="KeyF" id="flash-button">FLASH</button>
   <button type="button" data-key="KeyZ" id="smoke-button">SMOKE</button>
   <button type="button" data-key="KeyX" id="drink-button">DRINK</button>
+  <button type="button" data-key="KeyJ" id="joint-button">JOINT</button>
   <div class="pad left"><button type="button" data-key="ArrowLeft" aria-label="Steer left">&#9664;</button><button type="button" data-key="ArrowRight" aria-label="Steer right">&#9654;</button></div>
   <div class="pad right"><button type="button" data-key="ShiftLeft" id="boost-button">BOOST</button><button type="button" data-key="Space" id="drift-button">DRIFT</button><button type="button" data-key="KeyS" id="brake-button">BRAKE</button></div>
 </div>
@@ -258,6 +269,10 @@ F2.0</span>
     <dt>ON TAPE</dt><dd id="s-time"></dd>
     <dt>BEST</dt><dd id="s-best"></dd>
   </dl>
+  <div id="style" role="group" aria-label="How do you want to drive?">
+    <button type="button" id="style-dashcam" aria-pressed="true"><b>DASHCAM</b>The camera fights you: glare, blur, glitches. Big points.</button>
+    <button type="button" id="style-driver" aria-pressed="false"><b>DRIVER&#39;S SEAT</b>Clear view, fewer points. Drink for up to &times;2.5 (costs control). Smoke to heal.</button>
+  </div>
   <button id="go"><i></i><span id="go-label">DRIVE</span></button>
   </div>
   <div class="col extra">
@@ -287,7 +302,7 @@ F2.0</span>
     <span><b>A D</b> steer</span><span><b>W</b> gas</span>
     <span><b>S</b> brake</span><span><b>SPACE</b> handbrake</span>
     <span><b>SHIFT</b> boost</span><span><b>F</b> high beams</span><span><b>T</b> weather</span>
-    <span><b>C</b> view</span><span><b>Z</b> smoke</span><span><b>X</b> drink</span><span><b>M</b> sound</span><span><b>Q</b> less glow</span>
+    <span class="vice"><b>Z</b> smoke</span><span class="vice"><b>X</b> drink</span><span class="vice"><b>J</b> joint</span><span><b>M</b> sound</span><span class="desk-only"><b>Q E</b> gears (manual)</span>
     <span><b>ESC P</b> pause</span>
   </div>
   <p id="hint">Turn and hold Space to throw the rear out, then countersteer to catch it. Arrows steer too.</p>

@@ -132,6 +132,18 @@ assert.equal(s.drunk, 0);
 const drive = (drunk) => { const g = createGame(() => 0.4); g.car.vf = 30; const x0 = g.x; let worst = 0; for (let i = 0; i < 180; i++) { g.cars = []; g.drunk = drunk; step(g, { steer: 0, gas: true }, 1 / 60); worst = Math.max(worst, Math.abs(g.x - x0)); } return worst; };
 assert(drive(3) > drive(0) + 0.3, 'drunk wanders');
 
+// a joint is only for show: colour, no health, no points
+s = game({ vices: true }, { health: 0.5 });
+tick(s, 0.1, (i) => at(i, 'joint'));
+assert(s.toking > 0 && s.high > 0 && payOf(s) === payOf({ mult: s.mult, modes: s.modes }));
+tick(s, 1, (i) => at(i, 'smoke'));
+assert(s.health === 0.5 && !(s.smoking > 0), 'one hand, one thing');
+tick(s, RULES.highTime);
+assert(!(s.high > 0) && !(s.toking > 0));
+
+// shifting yourself pays two and a half times
+assert(Math.abs(payOf({ mult: 1, modes: { manual: true } }) - 2.5) < 1e-9);
+
 // the wheel gets yanked, harder with every drink
 const yanked = (drunk) => { let seed = 5; const g = createGame(() => ((seed = (seed * 16807) % 2147483647) / 2147483647)); g.car.vf = 30; let worst = 0; for (let i = 0; i < 900; i++) { g.cars = []; g.drunk = drunk; g.x = 0; g.car.vx = 0; step(g, { steer: 0, gas: true }, 1 / 60); worst = Math.max(worst, Math.abs(g.car.hands)); } return worst; };
 assert(yanked(0) < 0.01 && yanked(1) < yanked(2) && yanked(2) < yanked(3) && yanked(3) > 0.4, [yanked(1), yanked(2), yanked(3)].join());

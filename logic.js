@@ -207,7 +207,7 @@ export function step(s, input, dt) {
     flash(s, events);
   }
   s.flashHeld = !!input.flash;
-  for (const [key, held] of [['smoke', 'smokeHeld'], ['drink', 'drinkHeld']]) { // once a press
+  for (const [key, held] of [['smoke', 'smokeHeld'], ['drink', 'drinkHeld'], ['joint', 'jointHeld']]) { // once a press
     if (input[key] && !s[held]) events.push({ type: key });
     s[held] = !!input[key];
   }

@@ -484,6 +484,9 @@ onGlass.render = (r, write, read) => {
   camera.layers.set(1);
   r.setRenderTarget(read);
   r.render(scene, camera);
+  r.clearDepth(); // the cabin is solid: it needs a depth of its own, in front of everything
+  camera.layers.set(2);
+  r.render(scene, camera);
   camera.layers.set(0);
   scene.background = sky;
   r.autoClear = clear;
@@ -629,10 +632,10 @@ const grade = new ShaderPass({
 composer.addPass(grade);
 // drunk: over everything you see, windshield or lens. amount runs 0 to 3, one for each drink
 const booze = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, amount: { value: 0 }, time: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, amount: { value: 0 }, time: { value: 0 }, high: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float amount, time; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float amount, time, high; varying vec2 vUv;
     vec3 soft(vec2 uv, float r){
       return (texture2D(tDiffuse, uv + vec2(r, r)).rgb + texture2D(tDiffuse, uv + vec2(-r, r)).rgb
         + texture2D(tDiffuse, uv + vec2(r, -r)).rgb + texture2D(tDiffuse, uv - vec2(r, r)).rgb) * 0.25;
@@ -646,6 +649,8 @@ const booze = new ShaderPass({
       float edge = smoothstep(0.8 - 0.12 * amount, 0.15, length(vUv - 0.5));
       c *= mix(1.0, edge, min(0.85, 0.3 * amount));
       float lids = max(0.0, sin(time * 0.55) - 0.75) * 4.0 * clamp(amount - 1.5, 0.0, 1.0);    // heavy eyelids, when far gone
+      float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));                                       // the joint: richer colour, nothing else
+      c = mix(c, (mix(vec3(grey), c, 1.9) - 0.5) * 1.08 + 0.5, high);
       gl_FragColor = vec4(c * (1.0 - 0.85 * lids), 1.0);
     }`,
 });
@@ -682,7 +687,7 @@ const held = new Set();
 let touchScreen = false; // the player says which, on the first screen
 const $ = (id) => document.getElementById(id);
 addEventListener('keydown', (e) => {
-  if (e.target.closest?.('#settings, #modes, #paints, #device, #wheel') && /^(Space|Enter|Arrow|Home|End|Page)/.test(e.code)) return; // arrows and space work the sliders and switches there
+  if (e.target.closest?.('#settings, #modes, #paints, #device, #wheel, #style') && /^(Space|Enter|Arrow|Home|End|Page)/.test(e.code)) return; // arrows and space work the sliders and switches there
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   held.add(e.code);
   if (e.repeat) return;
@@ -693,13 +698,9 @@ addEventListener('keydown', (e) => {
     setWet(weather === 'rain');
     applyFx();
   }
-  if (e.code === 'KeyC') {
-    fx.driver = !fx.driver;
-    platform.set('dashcam-fx2', JSON.stringify(fx));
-    applyFx();
-    showFx();
-  }
-  if (e.code === 'KeyQ') { fx.glow = fx.glow ? 0 : 1; applyFx(); showFx(); }
+  // your own gearbox: E up, Q down
+  if (running && !paused && !e.repeat && e.code === 'KeyE') paddleGear = Math.min(6, paddleGear + 1);
+  if (running && !paused && !e.repeat && e.code === 'KeyQ') paddleGear = Math.max(1, paddleGear - 1);
   if (running && (e.code === 'Escape' || e.code === 'KeyP')) paused && !countUntil ? resume() : pause();
   if (paused && e.code === 'Enter') resume();
   if (!running && !$('screen').hidden && !document.body.classList.contains('choosing') && (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyR')) start();
@@ -797,7 +798,10 @@ function readInput() {
   const steer = (key('KeyD', 'ArrowRight') ? 1 : 0) - (key('KeyA', 'ArrowLeft') ? 1 : 0);
   const brake = key('KeyS', 'ArrowDown');
   // on a touch screen the gas is held for you unless you brake
-  const input = { steer, gas: key('KeyW', 'ArrowUp') || (touchScreen && !brake), brake, boost: key('ShiftLeft', 'ShiftRight'), handbrake: key('Space'), flash: key('KeyF'), smoke: key('KeyZ'), drink: key('KeyX') };
+  const input = { steer, gas: key('KeyW', 'ArrowUp') || (touchScreen && !brake), brake, boost: key('ShiftLeft', 'ShiftRight'), handbrake: key('Space'), flash: key('KeyF'), smoke: key('KeyZ'), drink: key('KeyX'), joint: key('KeyJ') };
+  const byHand = modes.manual && !touchScreen; // no gear buttons on a phone
+  if (byHand) input.gear = paddleGear;
+  game.modes.manual = byHand;
   if (!pedals || !Object.keys(rig.map).length) return input;
   // keys still work alongside the wheel
   if (!steer) { input.steer = pedals.steer; input.wheel = !!rig.map.steer; }
@@ -807,14 +811,17 @@ function readInput() {
   input.handbrake ||= pedals.handbrake;
   input.flash ||= pedals.flash;
   // with a stick it is whatever gear the stick is in; with paddles, whatever you last clicked to
-  if (rig.manual) input.gear = pedals.hasStick ? pedals.gear : paddleGear;
+  if (byHand || rig.manual) {
+    input.gear = pedals.hasStick ? pedals.gear : paddleGear;
+    game.modes.manual = true; // shifting yourself on the wheel pays the same
+  }
   return input;
 }
 
 // ---------- visual effect settings ----------
 // sliders run 0 to 1, switches are true or false; all of it is remembered in this browser
 const EFFECTS = {
-  driver: ['First-person view (C)', false],
+  driver: ["Driver's seat", false], // picked on the start screen, not in the list
   lens: ['Lens filter and grain', 0.5], blur: ['Speed blur', 0.25], wide: ['Wide view at speed', 0.5], rush: ['Road rush', 0.4],
   shake: ['Camera shake', 0.3], glow: ['Glow', 0.8], glare: ['Lamp glare', true], glass: ['Windshield and wipers', true],
   falling: ['Falling snow and rain', true], stutter: ['Camera freezes', false], tear: ['Screen tears', false],
@@ -832,7 +839,7 @@ const cam = {}; // what is really in force
 const look = () => Object.assign(cam, fx, fx.driver && NO_CAMERA);
 // only what can actually be seen pays: no snow in clear weather, and a glitch once it has first happened
 const seen = { stutter: true, tear: true, bitrate: true };
-const MODES = { heat: ['Heat meter', true], dropoff: ['Pick-up & drop-off', false], ice: ['Black ice', false], vices: ['Smokes and drinks (Z, X)', true] };
+const MODES = { heat: ['Heat meter', true], dropoff: ['Pick-up & drop-off', false], ice: ['Black ice', false], manual: ['Manual gears (Q down, E up)', false], vices: ["Smokes and drinks (driver's seat)", true] };
 const modes = Object.fromEntries(Object.entries(MODES).map(([key, [, on]]) => [key, on]));
 try { Object.assign(modes, JSON.parse(platform.get('dashcam-modes')) || {}); } catch { /* garbled */ }
 const worn = () => ({
@@ -840,8 +847,10 @@ const worn = () => ({
   falling: weather !== 'clear' && fx.falling, glass: weather !== 'clear' && fx.glass, glow: bloom.enabled && fx.glow,
   stutter: seen.stutter && cam.stutter, tear: seen.tear && cam.tear, bitrate: seen.bitrate && cam.bitrate,
 });
+// the two ways to play: the dashcam is paid for what it puts you through; in the driver's seat only your own choices pay
+const basePay = () => (fx.driver ? 1 : multiplier(worn()));
 function showWorth() {
-  const worth = `\u00D7${payOf({ mult: multiplier(worn()), modes }).toFixed(2)}`;
+  const worth = `\u00D7${payOf({ mult: basePay(), modes }).toFixed(2)}`;
   $('fx-worth').textContent = worth;
   $('mult').textContent = worth;
 }
@@ -863,7 +872,7 @@ function applyFx() {
   lastTick = -1;
 }
 function showFx() {
-  $('fx').replaceChildren(...Object.entries(EFFECTS).map(([key, [label, standard]]) => {
+  $('fx').replaceChildren(...Object.entries(EFFECTS).filter(([key]) => key !== 'driver').map(([key, [label, standard]]) => {
     const row = document.createElement('label'), input = document.createElement('input'), slider = typeof standard === 'number';
     if (slider) Object.assign(input, { type: 'range', min: 0, max: 1, step: 0.05, value: fx[key] });
     else Object.assign(input, { type: 'checkbox', checked: fx[key] });
@@ -871,12 +880,11 @@ function showFx() {
       fx[key] = slider ? Number(input.value) : input.checked;
       platform.set('dashcam-fx2', JSON.stringify(fx));
       applyFx();
-      if (key === 'driver') showFx();
     });
     input.disabled = fx.driver && key in NO_CAMERA; // nothing for it to do in first person
     const name = document.createElement('span');
     name.textContent = label;
-    if (BONUS[key]) {
+    if (BONUS[key] && !fx.driver) {
       const pay = document.createElement('em');
       pay.textContent = ` +${Math.round(BONUS[key] * 100)}%`;
       name.append(pay);
@@ -1021,6 +1029,7 @@ function pause() {
   $('title').textContent = 'PAUSED';
   $('msg').textContent = touchScreen ? 'Tape stopped. Tap RESUME to carry on.' : 'Tape stopped. Press Esc or P to carry on.';
   $('go-label').textContent = 'RESUME';
+  $('style').hidden = true;
   showStats(game.score > best);
   showCareer();
   platform.playing(false);
@@ -1074,6 +1083,7 @@ function end() {
   showStats(record);
   showCareer();
   $('go-label').textContent = 'RECORD AGAIN';
+  $('style').hidden = false; // hidden by a pause; the next run can be either
   setTimeout(() => { if (!running) $('screen').hidden = false; }, 700);
 }
 
@@ -1094,9 +1104,13 @@ function draw() {
     if (!o.visible || !(o.isMesh || o.isPoints || o.isLine || o.isSprite) || o.material.userData?.lamp) return;
     const was = o.material;
     if (was.userData.cab) { // your own cabin: black, but still in the way
-      const hex = was.color.getHex();
-      was.color.setHex(0);
-      undo.push(() => { was.color.setHex(hex); });
+      // meshes share materials, so a colour already black is left alone, or black is what gets put back
+      for (const c of [was.color, was.emissive]) {
+        const hex = c?.getHex();
+        if (!hex) continue;
+        c.setHex(0);
+        undo.push(() => { c.setHex(hex); });
+      }
       return;
     }
     if (o.isMesh && !was.transparent && o !== mirror) { // hiding the mirror also skips its extra render
@@ -1110,7 +1124,9 @@ function draw() {
   haze.copy(scene.fog.color);
   scene.fog.color.copy(black);
   scene.background = black;
+  cockpit.power(false);
   shoot();
+  cockpit.power(true);
   for (const put of undo) put();
   scene.fog.color.copy(haze);
   scene.background = sky;
@@ -1119,8 +1135,8 @@ function draw() {
 // ---------- game modes ----------
 // the chase and the truck squeeze are always on
 const applyModes = () => {
-  game.modes = { chase: true, squeeze: true, ...modes };
-  $('smoke-button').hidden = $('drink-button').hidden = !modes.vices;
+  game.modes = { chase: true, squeeze: true, ...modes, vices: modes.vices && fx.driver };
+  $('smoke-button').hidden = $('drink-button').hidden = $('joint-button').hidden = !game.modes.vices;
 };
 $('mode-list').replaceChildren(...Object.entries(MODES).map(([key, [label]]) => {
   const row = document.createElement('label'), input = document.createElement('input');
@@ -1132,9 +1148,25 @@ $('mode-list').replaceChildren(...Object.entries(MODES).map(([key, [label]]) => 
   pay.textContent = MODE_BONUS[key] ? ` +${Math.round(MODE_BONUS[key] * 100)}%` : '';
   name.append(pay);
   row.append(name, input);
+  if (key === 'manual') row.className = 'desk-only';
   return row;
 }));
 applyModes();
+
+// picked before a run and locked until it ends, so nobody swaps views halfway
+function setStyle(driver) {
+  if (running) return;
+  fx.driver = driver;
+  platform.set('dashcam-fx2', JSON.stringify(fx));
+  document.body.classList.toggle('driver', driver);
+  for (const [id, on] of [['style-dashcam', !driver], ['style-driver', driver]]) $(id).setAttribute('aria-pressed', on);
+  $('fx-note').textContent = driver ? 'In the driver\u2019s seat these change the look only. Drinks are what pay here.' : 'More effects make it harder to see, and every point is worth more. Glitches start paying once they start happening.';
+  applyModes();
+  showFx();
+  applyFx();
+}
+for (const [id, driver] of [['style-dashcam', false], ['style-driver', true]]) $(id).addEventListener('click', (e) => { e.currentTarget.blur(); setStyle(driver); });
+setStyle(fx.driver);
 
 // patches of black ice on the road, seen only in the high beams
 const icePaint = new THREE.MeshBasicMaterial({ color: 0x1a4a80, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -1244,7 +1276,7 @@ renderer.setAnimationLoop((now) => {
   if (running) {
     adapt(real);
     // the car and traffic always move in small steps, however slow the picture is
-    game.mult = multiplier(worn());
+    game.mult = basePay();
     const input = readInput(), steps = Math.max(1, Math.ceil(dt * 60 - 0.05));
     for (let i = 0; i < steps && running; i++) for (const event of step(game, input, dt / steps)) {
       if (event.type === 'near') { run.near++; run.combo = Math.max(run.combo, game.combo); callOut(event); }
@@ -1313,7 +1345,9 @@ renderer.setAnimationLoop((now) => {
   const drunk = booze.uniforms.amount;
   drunk.value = running ? drunk.value + ((game.drunk || 0) - drunk.value) * Math.min(1, 1.5 * dt) : 0; // it creeps up on you
   booze.uniforms.time.value = now / 1000;
-  booze.enabled = drunk.value > 0.02;
+  const high = booze.uniforms.high;
+  high.value = running ? high.value + (Number(game.high > 0) - high.value) * Math.min(1, 0.8 * dt) : 0;
+  booze.enabled = drunk.value > 0.02 || high.value > 0.01;
   gap.value.set(stop ? stop.side : 0, stop ? stop.z - BAY.half - BAY.taper : 0, stop ? stop.z + BAY.half + BAY.taper : 0);
   if (running && bridge < 0 && bridge > -9e3 && scenery.bridgeZ >= 0 && !scenery.covers(0)) sound.whoosh(0, speed / 45);
   // over a joint: front wheels, then rear
@@ -1355,7 +1389,7 @@ renderer.setAnimationLoop((now) => {
   blur.uniforms.amount.value = 0.25 * flying * cam.blur;
   camera.fov += (76 + 28 * flying * cam.wide - camera.fov) * Math.min(1, 3 * dt);
   camera.updateProjectionMatrix();
-  cockpit.update({ hands: game.car.hands, speed: speed * 3.6, rpm: game.car.rpm, boost: game.boost, smoking: running ? game.smoking : 0, sipping: running ? game.sipping : 0, now, dt });
+  cockpit.update({ hands: game.car.hands, speed: speed * 3.6, rpm: game.car.rpm, boost: game.boost, smoking: running ? game.smoking : 0, toking: running ? game.toking : 0, sipping: running ? game.sipping : 0, now, dt });
   // where the far edge of the hood now falls in the picture
   grade.uniforms.lip.value = (1 - 0.377 / Math.tan((camera.fov * Math.PI) / 360)) / 2;
   blur.uniforms.lip.value = grade.uniforms.lip.value;
@@ -1391,7 +1425,7 @@ renderer.setAnimationLoop((now) => {
       d.setHours(23, 47, 0, 0);
       d.setTime(d.getTime() + now);
       $('mode').textContent = running ? 'RUSH-CAM  4:3' : 'PLAY \u25B6';
-      const gear = running && rig.manual && pedals ? `  ${game.car.neutral ? 'N' : `G${game.car.gear + 1}`}` : '';
+      const gear = running && game.modes.manual ? `  ${game.car.neutral ? 'N' : `G${game.car.gear + 1}`}${game.car.rpm > 7400 && game.car.gear < 5 ? ' \u25B2' : ''}` : ''; // the arrow says shift up
       $('speed').textContent = `${String(Math.round(speed * 3.6)).padStart(3, '0')} KM/H${gear}`;
       const tag = running ? `<span id="dot">\u25CF</span> REC${now < eventUntil ? '\nEVENT LOCK' : ''}` : '--:--';
       if ($('rectag').dataset.tag !== tag) { $('rectag').dataset.tag = tag; $('rectag').innerHTML = tag; }

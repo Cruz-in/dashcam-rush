@@ -13,6 +13,7 @@ export const RULES = {
   boardTime: 5, farePay: 3,   // picking up costs 5 s standing still; delivering pays three times the trip
   smokeTime: 6, smokeHeal: 0.25,            // a cigarette gives back a quarter of your health
   drinkPay: 0.5, drunkTime: 30, drunkMax: 3, // each drink: half as many points again, and worse steering
+  jointTime: 8, highTime: 30,                // a joint is for show: eight seconds in the hand, richer colour for thirty
   supply: 3, restock: 45,                    // three of each; one of each comes back every 45 s, all at a gas station
   darkChance: 0.4, darkPay: 5,   // not every tunnel blacks out, and the ones that do pay five times
 };
@@ -28,7 +29,7 @@ export function limitAt(s, side) {
 export const exiting = (s) => !!s.stop && Math.sign(s.x) === s.stop.side && Math.abs(s.stop.z) < BAY.half + BAY.taper + 60;
 
 // what each mode switched on in the menu adds to every point
-export const MODE_BONUS = { heat: 0.1, dropoff: 0.2, ice: 0.4 }; // smokes and drinks pay only while you drink
+export const MODE_BONUS = { heat: 0.1, dropoff: 0.2, ice: 0.4, manual: 1.5 }; // smokes and drinks pay only while you drink
 const modeBonus = (modes) => Object.entries(MODE_BONUS).reduce((sum, [key, worth]) => sum + (modes?.[key] ? worth : 0), 0);
 export const payOf = (s) => s.mult * (1 + modeBonus(s.modes)) * (1 + RULES.heatStep * (s.heat || 0)) * (1 + RULES.drinkPay * (s.drunk || 0)) * (s.dark ? RULES.darkPay : 1);
 
@@ -137,7 +138,7 @@ function ice(s, events, dt, flashed, lanes) {
 }
 
 function vices(s, events, dt) {
-  if (!s.modes.vices) { s.smoking = s.drunk = s.sipping = 0; return; }
+  if (!s.modes.vices) { s.smoking = s.drunk = s.sipping = s.toking = s.high = 0; return; }
   s.cigs ??= RULES.supply;
   s.bottles ??= RULES.supply;
   s.restock = (s.restock ?? RULES.restock) - dt;
@@ -146,8 +147,8 @@ function vices(s, events, dt) {
     s.cigs = Math.min(RULES.supply, s.cigs + 1);
     s.bottles = Math.min(RULES.supply, s.bottles + 1);
   }
-  const busy = s.smoking > 0 || s.sipping > 0; // one hand, one thing at a time
-  for (const e of events.filter((e) => e.type === 'smoke' || e.type === 'drink')) {
+  const busy = s.smoking > 0 || s.sipping > 0 || s.toking > 0; // one hand, one thing at a time
+  for (const e of events.filter((e) => ['smoke', 'drink', 'joint'].includes(e.type))) {
     if (busy) break;
     if (e.type === 'smoke' && s.cigs > 0) {
       s.cigs--;
@@ -159,6 +160,10 @@ function vices(s, events, dt) {
       s.drunk = (s.drunk || 0) + 1;
       s.drunkLeft = RULES.drunkTime;
       say(events, `DRINK \u00B7 POINTS +${Math.round(RULES.drinkPay * s.drunk * 100)}%`);
+    } else if (e.type === 'joint') {
+      s.toking = RULES.jointTime;
+      s.high = RULES.highTime;
+      say(events, 'JOINT');
     } else continue;
     break;
   }
@@ -167,6 +172,8 @@ function vices(s, events, dt) {
     s.smoking -= dt;
   }
   s.sipping = (s.sipping || 0) - dt;
+  s.toking = (s.toking || 0) - dt;
+  s.high = (s.high || 0) - dt;
   if (s.drunk && (s.drunkLeft -= dt) <= 0) {
     s.drunk--;
     s.drunkLeft = RULES.drunkTime;
