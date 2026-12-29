@@ -723,6 +723,11 @@ addEventListener('keydown', (e) => {
   held.add(e.code);
   if (e.repeat) return;
   if (e.code === 'KeyM') sound.mute();
+  // left and right flick through what J lights, once your hand is free
+  if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && running && !paused && game.modes.vices && !(game.toking > 0)) {
+    pickJ(e.code === 'ArrowRight' ? 1 : -1);
+    toast(J_NAMES[jay].toUpperCase(), 1);
+  }
   if (e.code === 'KeyH') toggleGuide();
   if (e.code === 'KeyT') {
     weather = { snow: 'rain', rain: 'clear', clear: 'snow' }[weather];
@@ -826,10 +831,10 @@ function pollWheel(now) {
 
 function readInput() {
   const key = (...codes) => codes.some((c) => held.has(c));
-  const steer = (key('KeyD', 'ArrowRight') ? 1 : 0) - (key('KeyA', 'ArrowLeft') ? 1 : 0);
+  const steer = (key('KeyD') ? 1 : 0) - (key('KeyA') ? 1 : 0);
   const brake = key('KeyS', 'ArrowDown');
   // on a touch screen the gas is held for you unless you brake
-  const input = { steer, gas: key('KeyW', 'ArrowUp') || (touchScreen && !brake), brake, boost: key('ShiftLeft', 'ShiftRight'), handbrake: key('Space'), flash: key('KeyF'), smoke: key('KeyZ'), drink: key('KeyX'), joint: key('KeyJ') };
+  const input = { steer, gas: key('KeyW') || (touchScreen && !brake), brake, boost: key('ShiftLeft', 'ShiftRight'), handbrake: key('Space'), flash: key('KeyF'), smoke: key('KeyZ'), drink: key('KeyX'), joint: key('KeyJ', 'ArrowUp') };
   const byHand = modes.manual && !touchScreen; // no gear buttons on a phone
   if (byHand) input.gear = paddleGear;
   game.modes.manual = byHand;
@@ -1228,11 +1233,15 @@ const J_NAMES = { cart: 'cart', bar: 'geek bar', joint: 'joint' };
 let jay = J_NAMES[platform.get('dashcam-j')] ? platform.get('dashcam-j') : 'cart'; // what J lights up; changeable from pause too
 $('j-pick').addEventListener('click', (e) => {
   e.currentTarget.blur();
-  jay = { cart: 'bar', bar: 'joint', joint: 'cart' }[jay];
+  pickJ(1);
+});
+function pickJ(by) {
+  const all = Object.keys(J_NAMES);
+  jay = all[(all.indexOf(jay) + by + all.length) % all.length];
   platform.set('dashcam-j', jay);
   applyModes();
   applyFx(); // shows the swap at once, paused or not
-});
+}
 const applyModes = () => {
   game.free = free;
   game.cart = jay !== 'joint'; // both vapes hit the same way

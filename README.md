@@ -54,3 +54,5 @@ Events (`gimmicks.js`, check with `node gimmicks.test.mjs`): some tunnels black 
 Ideas for next: more player cars, police chase, day and rain toggles, two-player ghost race, leaderboard.
 
 **Geek Bar tricks:** a single hit exhales a plain cloud, O rings or a ghost at random. A double tap is a 3-4 second rip with a timing ring (the cart's double tap is still the 12 second blinker): tap J as the blue ring lands on the gold one for a ghost or O's, miss it for a plain exhale.
+
+**Arrow keys:** up does what J does; left and right switch between cart, Geek Bar and joint. Steer with A/D, gas with W.
