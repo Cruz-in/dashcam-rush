@@ -656,10 +656,20 @@ try {
   const saved = JSON.parse(platform.get('dashcam-fx')) || {};
   for (const key in fx) if (typeof saved[key] === typeof fx[key]) fx[key] = saved[key];
 } catch { /* garbled */ }
-function applyFx() {
-  const worth = `\u00D7${multiplier(fx).toFixed(2)}`;
+// only what can actually be seen pays: no snow in clear weather, and a glitch once it has first happened
+const seen = { stutter: true, tear: true, bitrate: true };
+const worn = () => ({
+  ...fx,
+  falling: weather !== 'clear' && fx.falling, glass: weather !== 'clear' && fx.glass, glow: bloom.enabled && fx.glow,
+  stutter: seen.stutter && fx.stutter, tear: seen.tear && fx.tear, bitrate: seen.bitrate && fx.bitrate,
+});
+function showWorth() {
+  const worth = `\u00D7${multiplier(worn()).toFixed(2)}`;
   $('fx-worth').textContent = worth;
   $('mult').textContent = worth;
+}
+function applyFx() {
+  showWorth();
   bloom.strength = 0.72 * fx.glow;
   onGlass.enabled = fx.glass;
   snow.points.visible = weather === 'snow' && fx.falling;
@@ -764,6 +774,8 @@ function start() {
   const began = performance.now();
   stallAt = began + rand(30000, 40000); tearAt = began + rand(20000, 25000); dropAt = began + rand(40000, 50000);
   stallEnd = tearEnd = dropEnd = 0;
+  seen.stutter = seen.tear = seen.bitrate = false;
+  showWorth();
   life.fill(0);
   glass.clear();
   for (const { mesh } of meshes.values()) scene.remove(mesh); // shapes are shared, nothing to free
@@ -815,6 +827,7 @@ function pause() {
   showCareer();
   platform.playing(false);
   $('count').hidden = true;
+  $('bonus').hidden = true;
   $('screen').hidden = false;
   // fade the driving out, so only the beeps are heard on the countdown
   sound.update(game, { running: false, speed: 0, throttle: 0, weather });
@@ -845,6 +858,8 @@ function countDown(now) {
 
 function end() {
   platform.playing(false);
+  seen.stutter = seen.tear = seen.bitrate = true; // the menu shows the full rate
+  showWorth();
   running = false;
   shake = 1;
   sound.wreck();
@@ -907,6 +922,7 @@ function adapt(seconds) {
     renderer.setPixelRatio(Math.min(devicePixelRatio, quality > 1 ? 0.7 : 0.9));
     composer.setPixelRatio(quality > 1 ? 0.55 : 0.65);
     bloom.enabled = quality < 2;
+    showWorth();
     resize();
   }
   slow = frames = 0;
@@ -926,7 +942,7 @@ renderer.setAnimationLoop((now) => {
   if (running) {
     adapt(real);
     // the car and traffic always move in small steps, however slow the picture is
-    game.mult = multiplier(fx);
+    game.mult = multiplier(worn());
     const input = readInput(), steps = Math.max(1, Math.ceil(dt * 60 - 0.05));
     for (let i = 0; i < steps && running; i++) for (const event of step(game, input, dt / steps)) {
       if (event.type === 'near') { run.near++; run.combo = Math.max(run.combo, game.combo); callOut(event); }
@@ -1069,6 +1085,8 @@ renderer.setAnimationLoop((now) => {
   $('charge').textContent = `${percent}%`;
   $('health').setAttribute('aria-valuenow', percent);
   if (running && fx.stutter && now > stallAt) {
+    seen.stutter = true;
+    showWorth();
     // mostly a short hitch, sometimes a proper pause
     stallEnd = now + (Math.random() < 0.75 ? rand(90, 200) : rand(300, 550));
     stallAt = stallEnd + (Math.random() < 0.25 ? rand(150, 400) : rand(5000, 13000)); // they can come in pairs
@@ -1076,10 +1094,14 @@ renderer.setAnimationLoop((now) => {
     sound.crackle((stallEnd - now) / 1000);
   }
   if (running && fx.tear && now > tearAt) {
+    seen.tear = true;
+    showWorth();
     tearEnd = now + rand(150, 450);
     tearAt = tearEnd + rand(1500, 5000);
   }
   if (running && fx.bitrate && now > dropAt) {
+    seen.bitrate = true;
+    showWorth();
     dropEnd = now + rand(1800, 3800);
     dropAt = dropEnd + rand(6000, 13000);
   }
