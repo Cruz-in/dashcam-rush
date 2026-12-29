@@ -694,7 +694,7 @@ export function createCockpit(camera) {
   return {
     // a new run starts with clear air and nothing in your mouth
     reset() {
-      Object.assign(last, { smoking: 0, toking: 0, sipping: 0, secs: 0, blinker: false, trick: null });
+      Object.assign(last, { smoking: 0, toking: 0, sipping: 0, secs: 0, blinker: false, trick: null, dark: false });
       for (const c of clouds) { c.age = c.life; c.m.visible = false; }
       for (const m of [...rings, ...ghost]) { m.visible = false; m.userData.age = 9; }
       breath = drew = ringsLeft = 0;
@@ -709,7 +709,7 @@ export function createCockpit(camera) {
     power(on) { hemi.intensity = on ? 1.5 : 0; lamp.intensity = on ? 1.8 : 0; }, // off in a blackout
     // hands: -1 full left to 1 full right
     update(changes = {}) {
-      const { hands: steer = 0, speed = 0, rpm = 900, boost = 1, smoking = 0, toking = 0, sipping = 0, hold = null, secs = 0, blinker = false, trick = null, now = 0, dt = 0 } = Object.assign(last, { dt: 0 }, changes);
+      const { hands: steer = 0, speed = 0, rpm = 900, boost = 1, smoking = 0, toking = 0, sipping = 0, hold = null, secs = 0, blinker = false, trick = null, dark = false, now = 0, dt = 0 } = Object.assign(last, { dt: 0 }, changes);
       const k = DEPTH * Math.tan((camera.fov * Math.PI) / 360);
       cabin.position.z = -DEPTH;
       cabin.scale.set(k * Math.min(1, camera.aspect / (4 / 3)), k, DEPTH * PERSPECTIVE); // narrow screens keep the door mirror
@@ -775,6 +775,7 @@ export function createCockpit(camera) {
         p.scale.setScalar(0.4 + age * 2.2);
         p.material.opacity = 0.5 * (1 - age);
       });
+      if (dark) for (const m of [...puffs, ...rings, ...ghost, ...clouds.map((c) => c.m)]) m.visible = false; // no smoke in a blackout
     },
     // draw what each mirror sees; one a frame, to spare slow machines
     reflect(renderer, scene, carX, skip) {

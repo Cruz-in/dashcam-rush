@@ -1191,10 +1191,10 @@ function draw() {
   const undo = [], sky = scene.background;
   scene.traverse((o) => {
     if (!o.visible || !(o.isMesh || o.isPoints || o.isLine || o.isSprite) || o.material.userData?.lamp) return;
-    const was = o.material;
-    if (was.userData.cab) { // your own cabin: black, but still in the way
+    const was = o.material, list = [was].flat(); // a box can carry one material a face
+    if (list[0].userData.cab) { // your own cabin: black, but still in the way
       // meshes share materials, so a colour already black is left alone, or black is what gets put back
-      for (const c of [was.color, was.emissive]) {
+      for (const c of list.flatMap((m) => [m.color, m.emissive])) {
         const hex = c?.getHex();
         if (!hex) continue;
         c.setHex(0);
@@ -1502,7 +1502,7 @@ renderer.setAnimationLoop((now) => {
   const high = booze.uniforms.high;
   high.value = running ? high.value + (Number(game.high > 0) - high.value) * Math.min(1, 0.8 * dt) : 0;
   const haze = booze.uniforms.haze;
-  haze.value = running ? haze.value + ((game.hotbox || 0) * 0.95 + (game.exhale || 0) * 0.15 - haze.value) * Math.min(1, 1.5 * dt) : 0;
+  haze.value = running && !game.dark ? haze.value + ((game.hotbox || 0) * 0.95 + (game.exhale || 0) * 0.15 - haze.value) * Math.min(1, 1.5 * dt) : 0;
   booze.enabled = drunk.value > 0.02 || high.value > 0.01 || haze.value > 0.01;
   gap.value.set(stop ? stop.side : 0, stop ? stop.z - BAY.half - BAY.taper : 0, stop ? stop.z + BAY.half + BAY.taper : 0);
   if (running && bridge < 0 && bridge > -9e3 && scenery.bridgeZ >= 0 && !scenery.covers(0)) sound.whoosh(0, speed / 45);
@@ -1546,7 +1546,7 @@ renderer.setAnimationLoop((now) => {
   blur.uniforms.amount.value = 0.25 * flying * cam.blur;
   camera.fov += (76 + 28 * flying * cam.wide - camera.fov) * Math.min(1, 3 * dt);
   camera.updateProjectionMatrix();
-  cockpit.update({ hands: game.car.hands, speed: speed * 3.6, rpm: game.car.rpm, boost: game.boost, smoking: running ? game.smoking : 0, toking: running ? game.toking : 0, sipping: running ? game.sipping : 0, hold: game.modes.vices ? jay : null, secs: game.hitAge || 0, blinker: !!game.blinker && running, trick: game.trick, now, dt });
+  cockpit.update({ hands: game.car.hands, speed: speed * 3.6, rpm: game.car.rpm, boost: game.boost, smoking: running ? game.smoking : 0, toking: running ? game.toking : 0, sipping: running ? game.sipping : 0, hold: game.modes.vices ? jay : null, secs: game.hitAge || 0, blinker: !!game.blinker && running, trick: game.trick, dark: !!game.dark, now, dt });
   const ringing = !!game.ring && running;
   $('ring').hidden = !ringing;
   if (ringing) { // waits wide, then closes onto the gold ring
