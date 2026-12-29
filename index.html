@@ -57,7 +57,7 @@
   .dead #static { display: block; }
   /* the start and wreck screens are the camcorder's own on-screen menus */
   body:has(#screen:not([hidden])) #cam :is(#mode, #speed, #rectag, #health, #side, #focus, #warn) { visibility: hidden; }
-  #screen { position: fixed; top: 0; bottom: 0; left: var(--bar, 0px); right: var(--bar, 0px); overflow: auto;
+  #screen { touch-action: pan-y; position: fixed; top: 0; bottom: 0; left: var(--bar, 0px); right: var(--bar, 0px); overflow: auto;
     display: grid; place-content: safe center; justify-items: center; gap: clamp(6px, 1.8vh, 18px); padding: 4vh 6%; text-align: center;
     font: 700 clamp(12px, min(2.6vh, 3vw), 22px)/1.4 'OCR A Extended', 'Lucida Console', Consolas, monospace; letter-spacing: .06em;
     text-shadow: -2px 0 #ff2bd066, 2px 0 #2bffd566, 0 2px #000;
@@ -83,6 +83,18 @@
   #keys { display: grid; grid-template-columns: repeat(2, auto); gap: .15em 2.2em; text-align: left; font-size: .8em; color: #aeb2d0; }
   #keys b { color: #fff; }
   #hint { font-size: .75em; color: #8d91b0; max-width: 46em; }
+  #settings { width: min(100%, 36em); }
+  #settings summary { cursor: pointer; padding: .3em; }
+  #settings summary:hover, #settings summary:focus-visible { color: #ffcf4a; }
+  #fx { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15em), 1fr)); gap: .5em 2em; padding: .8em 0; text-align: left; font-size: .85em; }
+  #fx label { display: flex; justify-content: space-between; align-items: center; gap: 1em; cursor: pointer; }
+  #fx input { accent-color: #ffcf4a; cursor: pointer; touch-action: none; }
+  #fx input[type=range] { width: 8em; }
+  #fx input[type=checkbox] { width: 1.3em; height: 1.3em; }
+  #fx-reset { font-size: .9em; border-width: 2px; padding: .3em 1.2em; }
+  #count { position: fixed; inset: 0; display: grid; place-content: center; pointer-events: none; color: #fff;
+    font: 700 clamp(90px, 30vh, 260px)/1 'OCR A Extended', 'Lucida Console', Consolas, monospace; text-shadow: -6px 0 #ff2bd0b3, 6px 0 #2bffd5b3, 0 0 30px #000; }
+  #count[hidden] { display: none; }
   @media (prefers-reduced-motion: reduce) { h1, .dead #tag { animation: none; } }
 </style>
 <script type="importmap">
@@ -110,6 +122,7 @@ F2.0</span>
   <span id="timecode" aria-hidden="true">00:00:00:00</span>
 </div>
 <div id="stall" aria-hidden="true"><b></b></div>
+<b id="count" role="status" hidden></b>
 <canvas id="static" width="320" height="240" aria-hidden="true"></canvas>
 <div id="screen">
   <p id="tag">&#9654; PLAY &middot; TAPE 07</p>
@@ -122,11 +135,17 @@ F2.0</span>
     <dt>BEST</dt><dd id="s-best"></dd>
   </dl>
   <button id="go"><i></i><span id="go-label">DRIVE</span></button>
+  <details id="settings">
+    <summary>VISUAL EFFECTS</summary>
+    <div id="fx"></div>
+    <button id="fx-reset" type="button">RESET</button>
+  </details>
   <div id="keys">
     <span><b>A D</b> steer</span><span><b>W</b> gas</span>
     <span><b>S</b> brake</span><span><b>SPACE</b> handbrake</span>
     <span><b>SHIFT</b> boost</span><span><b>T</b> weather</span>
     <span><b>M</b> sound</span><span><b>Q</b> less glow</span>
+    <span><b>ESC P</b> pause</span>
   </div>
   <p id="hint">Turn and hold Space to throw the rear out, then countersteer to catch it. Arrows steer too. Touch: hold left or right, two fingers to boost.</p>
 </div>

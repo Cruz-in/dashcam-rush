@@ -455,10 +455,10 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.72, 0.55, 0.86);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const grade = new ShaderPass({
-  uniforms: { lip: { value: 0.215 }, tDiffuse: { value: null }, cells: { value: new THREE.Vector2(640, 360) }, seed: { value: 0 }, wet: { value: 0 }, bump: { value: 0 }, gain: { value: new THREE.Vector3(1, 1, 1) }, gop: { value: 0 }, glitch: { value: 0 }, starve: { value: 0 }, tear: { value: new THREE.Vector3() }, skew: { value: 0 }, lamp: { value: 0 }, glareA: { value: new THREE.Vector3() }, glareB: { value: new THREE.Vector3() }, sweep: { value: new THREE.Vector2() } },
+  uniforms: { lip: { value: 0.215 }, tDiffuse: { value: null }, cells: { value: new THREE.Vector2(640, 360) }, seed: { value: 0 }, wet: { value: 0 }, bump: { value: 0 }, gain: { value: new THREE.Vector3(1, 1, 1) }, gop: { value: 0 }, glitch: { value: 0 }, starve: { value: 0 }, tear: { value: new THREE.Vector3() }, skew: { value: 0 }, lamp: { value: 0 }, glareA: { value: new THREE.Vector3() }, glareB: { value: new THREE.Vector3() }, sweep: { value: new THREE.Vector2() }, lens: { value: 1 }, shine: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform vec3 glareA, glareB; uniform vec2 sweep; uniform float lip, seed, wet, bump, gop, skew, lamp, glitch, starve; uniform vec3 tear; uniform vec3 gain; uniform vec2 cells; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform vec3 glareA, glareB; uniform vec2 sweep; uniform float lip, seed, wet, bump, gop, skew, lamp, glitch, starve, lens, shine; uniform vec3 tear; uniform vec3 gain; uniform vec2 cells; varying vec2 vUv;
     const vec3 W = vec3(0.2126, 0.7152, 0.0722);
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     // a lamp caught by the windshield: a bloom, a long smear down the glass, and the wiper's arcs lit up
@@ -543,7 +543,8 @@ const grade = new ShaderPass({
       // exposure and white balance, always a moment behind the light; clipped highlights, flat picture
       c = max(c * gain, 0.0) * (1.0 - dot(d, d) * 0.45);
       c = pow(c, vec3(0.9)) * 0.94 + vec3(0.05, 0.038, 0.082); // blacks lifted to purple, never true black
-      c += glare(at, glareA) + glare(at, glareB) + overhead(on);
+      vec3 lights = (glare(at, glareA) + glare(at, glareB) + overhead(on)) * shine;
+      c += lights;
       // the lights ahead, caught upside down in the glossy hood
       float hood = 1.0 - smoothstep(lip - 0.045, lip, on.y);
       if (hood > 0.0) {
@@ -560,7 +561,8 @@ const grade = new ShaderPass({
       float q = mix(48.0, 28.0, dark) * (1.0 - 0.78 * starve);
       c = floor(c * q + 0.5) / q;                                      // banding
       c += (hash(vec2(floor(uv.y * cells.y / 2.0), seed)) - 0.5) * 0.018; // tape lines
-      return mix(vec3(dot(c, W)), c, 1.08);
+      // turning the lens filter down fades to the clean picture; tears and bitrate drops still show
+      return mix(texture2D(tDiffuse, uv).rgb * gain + lights, mix(vec3(dot(c, W)), c, 1.08), max(lens, starve));
     }
     void main(){ gl_FragColor = vec4(dashcam(vUv), 1.0); }`,
 });
@@ -582,12 +584,17 @@ setWet(false);
 resize();
 
 // no droning from a background tab
-document.addEventListener('visibilitychange', () => sound.hide(document.hidden));
+// leaving the tab mid-run pauses it
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { pause(); sound.hide(true); }
+  else if (!paused) sound.hide(false);
+});
 
 // ---------- input ----------
 const held = new Set(), touches = new Map();
 const $ = (id) => document.getElementById(id);
 addEventListener('keydown', (e) => {
+  if (e.target.closest?.('#settings') && /^(Space|Enter|Arrow|Home|End|Page)/.test(e.code)) return; // arrows and space work the sliders and switches there
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   held.add(e.code);
   if (e.repeat) return;
@@ -595,9 +602,11 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyT') {
     weather = { snow: 'rain', rain: 'clear', clear: 'snow' }[weather];
     setWet(weather === 'rain');
-    snow.points.visible = weather === 'snow';
+    applyFx();
   }
-  if (e.code === 'KeyQ') bloom.enabled = !bloom.enabled;
+  if (e.code === 'KeyQ') { fx.glow = fx.glow ? 0 : 1; applyFx(); showFx(); }
+  if (running && (e.code === 'Escape' || e.code === 'KeyP')) paused && !countUntil ? resume() : pause();
+  if (paused && e.code === 'Enter') resume();
   if (!running && !$('screen').hidden && (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyR')) start();
 });
 addEventListener('keyup', (e) => held.delete(e.code));
@@ -612,6 +621,51 @@ function readInput() {
   if (!steer && sides.length) steer = sides[0]; // first finger steers, a second one boosts
   return { steer, gas: key('KeyW', 'ArrowUp'), brake: key('KeyS', 'ArrowDown'), boost: key('ShiftLeft', 'ShiftRight') || sides.length > 1, handbrake: key('Space') };
 }
+
+// ---------- visual effect settings ----------
+// sliders run 0 to 1, switches are true or false; all of it is remembered in this browser
+const EFFECTS = {
+  lens: ['Lens filter and grain', 1], blur: ['Speed blur', 1], wide: ['Wide view at speed', 1], rush: ['Road rush', 1],
+  shake: ['Camera shake', 1], glow: ['Glow', 1], glare: ['Lamp glare', true], glass: ['Windshield and wipers', true],
+  falling: ['Falling snow and rain', true], stutter: ['Camera freezes', true], tear: ['Screen tears', true],
+  bitrate: ['Bitrate drops', true], static: ['Crash static', true],
+};
+const fx = Object.fromEntries(Object.entries(EFFECTS).map(([key, [, on]]) => [key, on]));
+try {
+  const saved = JSON.parse(localStorage.getItem('dashcam-fx')) || {};
+  for (const key in fx) if (typeof saved[key] === typeof fx[key]) fx[key] = saved[key];
+} catch { /* storage blocked or garbled */ }
+function applyFx() {
+  bloom.strength = 0.72 * fx.glow;
+  onGlass.enabled = fx.glass;
+  snow.points.visible = weather === 'snow' && fx.falling;
+  grade.uniforms.lens.value = fx.lens;
+  grade.uniforms.shine.value = fx.glare ? 1 : 0;
+  $('static').style.visibility = fx.static ? '' : 'hidden';
+  lastTick = -1;
+}
+function showFx() {
+  $('fx').replaceChildren(...Object.entries(EFFECTS).map(([key, [label, standard]]) => {
+    const row = document.createElement('label'), input = document.createElement('input'), slider = typeof standard === 'number';
+    if (slider) Object.assign(input, { type: 'range', min: 0, max: 1, step: 0.05, value: fx[key] });
+    else Object.assign(input, { type: 'checkbox', checked: fx[key] });
+    input.addEventListener('input', () => {
+      fx[key] = slider ? Number(input.value) : input.checked;
+      try { localStorage.setItem('dashcam-fx', JSON.stringify(fx)); } catch { /* storage blocked */ }
+      applyFx();
+    });
+    row.append(label, input);
+    return row;
+  }));
+}
+$('fx-reset').addEventListener('click', () => {
+  for (const key in fx) fx[key] = EFFECTS[key][1];
+  try { localStorage.removeItem('dashcam-fx'); } catch { /* storage blocked */ }
+  showFx();
+  applyFx();
+});
+showFx();
+applyFx();
 
 // ---------- game loop ----------
 let game = createGame(), running = false, shake = 0;
@@ -635,7 +689,67 @@ function start() {
   $('go').blur();
   sound.start();
 }
-$('go').addEventListener('click', start);
+$('go').addEventListener('click', () => {
+  $('go').blur();
+  paused ? resume() : start();
+});
+
+function showStats(record) {
+  $('s-score').textContent = Math.floor(game.score);
+  $('s-dist').textContent = `${(game.dist / 1000).toFixed(1)} km`;
+  $('s-time').textContent = `${Math.floor(taped / 60)}:${String(Math.floor(taped % 60)).padStart(2, '0')}`;
+  $('s-best').textContent = Math.floor(Math.max(best, game.score));
+  $('s-best').classList.toggle('record', record);
+  $('stats').hidden = false;
+}
+
+// ---------- pause ----------
+// paused covers both the menu and the countdown back in; countUntil is 0 while the menu is up
+let paused = false, pausedAt = 0, countUntil = 0;
+function pause() {
+  if (!running || (paused && !countUntil)) return;
+  if (!paused) pausedAt = performance.now();
+  paused = true;
+  countUntil = 0;
+  held.clear();
+  touches.clear();
+  // hold a clean picture of where you are, not a half torn one
+  grade.uniforms.tear.value.set(0, 0, 0);
+  grade.uniforms.starve.value = grade.uniforms.glitch.value = 0;
+  document.body.classList.remove('stalled', 'starved');
+  lastTick = -1;
+  $('tag').textContent = '\u275A\u275A PAUSED';
+  $('title').textContent = 'PAUSED';
+  $('msg').textContent = 'Tape stopped. Press Esc or P to carry on.';
+  $('go-label').textContent = 'RESUME';
+  showStats(game.score > best);
+  $('count').hidden = true;
+  $('screen').hidden = false;
+  // fade the driving out, so only the beeps are heard on the countdown
+  sound.update(game, { running: false, speed: 0, throttle: 0, weather });
+  sound.hide(true);
+}
+function resume() {
+  if (!paused || countUntil) return;
+  countUntil = performance.now() + 3000;
+  $('count').textContent = '';
+  $('count').hidden = false;
+  $('screen').hidden = true;
+  sound.hide(false);
+}
+function countDown(now) {
+  const left = Math.ceil((countUntil - now) / 1000);
+  if (left > 0) {
+    if ($('count').textContent !== String(left)) { $('count').textContent = left; sound.beep(); }
+    return;
+  }
+  // the recorder's hiccups and the event lock pick up where they left off
+  const away = now - pausedAt;
+  stallAt += away; stallEnd += away; tearAt += away; tearEnd += away; dropAt += away; dropEnd += away; eventUntil += away;
+  paused = false;
+  countUntil = 0;
+  $('count').hidden = true;
+}
 
 function end() {
   running = false;
@@ -649,12 +763,7 @@ function end() {
   $('tag').textContent = '\u25A0 SIGNAL LOST';
   $('title').textContent = 'WRECKED';
   $('msg').textContent = record ? 'New best run on this tape.' : 'The recording ends here.';
-  $('s-score').textContent = Math.floor(game.score);
-  $('s-dist').textContent = `${(game.dist / 1000).toFixed(1)} km`;
-  $('s-time').textContent = `${Math.floor(taped / 60)}:${String(Math.floor(taped % 60)).padStart(2, '0')}`;
-  $('s-best').textContent = Math.floor(best);
-  $('s-best').classList.toggle('record', record);
-  $('stats').hidden = false;
+  showStats(record);
   $('go-label').textContent = 'RECORD AGAIN';
   setTimeout(() => { if (!running) $('screen').hidden = false; }, 700);
 }
@@ -677,7 +786,7 @@ function syncTraffic() {
   }
 }
 
-const RUSH = 1.2; // the road streams past faster than the speedometer says; traffic is unchanged
+const RUSH = 1.55; // the road streams past faster than the speedometer says; traffic is unchanged
 // TV snow for a wrecked camera: coarse grain, torn lines, and a dark bar rolling down
 const noise = $('static').getContext('2d'), grain = noise.createImageData(320, 240), dots = new Uint32Array(grain.data.buffer);
 function drawStatic(now) {
@@ -696,6 +805,12 @@ let last = performance.now(), travelled = 0, crossed = -1, taped = 0; // seconds
 renderer.setAnimationLoop((now) => {
   const dt = Math.min((now - last) / 1000, 1 / 30);
   last = now;
+
+  if (paused) {
+    if (countUntil) countDown(now);
+    if (lastTick === -1) { composer.render(); lastTick = 0; }
+    return;
+  }
 
   if (running) {
     for (const event of step(game, readInput(), dt)) {
@@ -721,7 +836,7 @@ renderer.setAnimationLoop((now) => {
   if ($('warn').textContent !== warning) $('warn').textContent = warning;
   $('warn').classList.toggle('bad', !!game.camping);
   if (running && game.camping) shake = Math.max(shake, 0.3);
-  const scroll = running ? game.v * RUSH : game.crashed ? 0 : 12; // the menu drifts slowly
+  const scroll = running ? game.v * (1 + (RUSH - 1) * fx.rush) : game.crashed ? 0 : 12; // the menu drifts slowly
   travelled += scroll * dt;
   for (const t of scrolling) t.offset.y = ((travelled / TILE) * (t === grit ? GRIT_RATE : 1)) % 1;
   lampLight.offset.y = (travelled / LAMP_GAP) % 1;
@@ -753,9 +868,9 @@ renderer.setAnimationLoop((now) => {
   hideLampsInTunnel();
   for (const gantry of signs.children) gantry.visible = !scenery.covers(gantry.position.z);
   const covered = scenery.covers(0);
-  rainLines.visible = wet && !covered;
+  rainLines.visible = wet && !covered && fx.falling;
   snow.update(now, travelled, scenery.bridgeZ);
-  wipe = glass.update(dt, speed, !covered && running, game.car.yaw, weather);
+  wipe = glass.update(dt, speed, !covered && running, game.car.yaw, weather) * (fx.glass ? 1 : 0);
   sky.color.lerp(covered ? TUNNEL_SKY : NIGHT_SKY, Math.min(1, 5 * dt));
   tunnelZ.value = scenery.z;
   sky.intensity += ((covered ? 2 : 1.1) - sky.intensity) * Math.min(1, 5 * dt);
@@ -770,23 +885,23 @@ renderer.setAnimationLoop((now) => {
   // a rigid mount: the car's own heave and buzz, ringing after a hit
   mount.update(game);
   const wave = (hz) => Math.sin(now * 0.00628 * hz), fast = Math.min(1, speed / 40);
-  mount.lean.rotation.x += 0.003 * wave(1.4) * rush + 0.0012 * wave(11) * fast + shake * 0.03 * wave(9);
-  mount.lean.rotation.z += 0.0008 * wave(13) * fast + shake * 0.012 * wave(7);
+  mount.lean.rotation.x += (0.003 * wave(1.4) * rush + 0.0022 * wave(11) * fast + shake * 0.03 * wave(9)) * fx.shake;
+  mount.lean.rotation.z += (0.0016 * wave(13) * fast + shake * 0.012 * wave(7)) * fx.shake;
   camera.rotation.set(-0.07, c.yaw * 0.8 * 0.4, 0, 'YXZ'); // swings with the car, keeps the road in frame
   // the mount buzzes on its own, faster and harder with road speed and revs
   const revs = running ? c.rpm / 8000 : 0;
-  camera.position.y = 1.32 + 0.0022 * fast * wave(19) + 0.004 * rush * wave(14) + 0.0011 * revs * wave(27);
-  camera.rotation.z = 0.0016 * fast * wave(17) + 0.0028 * rush * wave(23);
+  camera.position.y = 1.32 + (0.0022 * fast * wave(19) + 0.004 * rush * wave(14) + 0.0011 * revs * wave(27)) * fx.shake;
+  camera.rotation.z = (0.0016 * fast * wave(17) + 0.0028 * rush * wave(23)) * fx.shake;
   const flying = THREE.MathUtils.clamp((speed - 12) / 46, 0, 1);
-  blur.uniforms.amount.value = 0.17 * flying;
-  camera.fov += (76 + 20 * flying - camera.fov) * Math.min(1, 3 * dt);
+  blur.uniforms.amount.value = 0.25 * flying * fx.blur;
+  camera.fov += (76 + 28 * flying * fx.wide - camera.fov) * Math.min(1, 3 * dt);
   camera.updateProjectionMatrix();
   // where the far edge of the hood now falls in the picture
   grade.uniforms.lip.value = (1 - 0.441 / Math.tan((camera.fov * Math.PI) / 360)) / 2;
   blur.uniforms.lip.value = grade.uniforms.lip.value;
   grade.uniforms.cells.value.set(Math.round(360 * camera.aspect), 360);
-  grade.uniforms.wet.value = wet && !covered ? 1 : 0;
-  grade.uniforms.bump.value = shake;
+  grade.uniforms.wet.value = wet && !covered && fx.glass ? 1 : 0;
+  grade.uniforms.bump.value = shake * fx.shake;
   const tick = Math.floor(now * 0.03); // the recorder takes 30 pictures a second
   grade.uniforms.seed.value = tick % 100;
   grade.uniforms.gop.value = (tick % 15) / 15;
@@ -830,18 +945,18 @@ renderer.setAnimationLoop((now) => {
   hp.style.background = game.health > 0.5 ? '#fff' : game.health > 0.25 ? '#ffb020' : '#ff3b30';
   $('charge').textContent = `${percent}%`;
   $('health').setAttribute('aria-valuenow', percent);
-  if (running && now > stallAt) {
+  if (running && fx.stutter && now > stallAt) {
     // mostly a short hitch, sometimes a proper pause
     stallEnd = now + (Math.random() < 0.75 ? rand(90, 200) : rand(300, 550));
     stallAt = stallEnd + (Math.random() < 0.25 ? rand(150, 400) : rand(5000, 13000)); // they can come in pairs
     $('stall').firstElementChild.textContent = pick(['\u26A0 CAMERA ERROR: SD CARD SLOW', '\u26A0 RUSH-CAM: FRAMES LOST', '\u26A0 RUSH-CAM: SIGNAL INTERRUPTED']);
     sound.crackle((stallEnd - now) / 1000);
   }
-  if (running && now > tearAt) {
+  if (running && fx.tear && now > tearAt) {
     tearEnd = now + rand(150, 450);
     tearAt = tearEnd + rand(1500, 5000);
   }
-  if (running && now > dropAt) {
+  if (running && fx.bitrate && now > dropAt) {
     dropEnd = now + rand(1800, 3800);
     dropAt = dropEnd + rand(6000, 13000);
   }
