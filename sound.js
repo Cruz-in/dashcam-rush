@@ -291,8 +291,15 @@ export function createSound(given) {
     },
 
     event(e) {
-      if (e.type === 'scrape') scraping = 1;
+      if (e.type === 'scrape' || e.type === 'rub') scraping = 1;
       if (!ready()) return;
+      if (e.type === 'flash') sweep('square', 1900, 1500, 0.04, 0.05); // the stalk clicking
+      if (e.type === 'brakecheck') horn(true, 0);
+      if (e.type === 'siren') { // one wail up and down, louder the closer they are
+        const loud = 0.02 + 0.07 * Math.max(0, e.level);
+        sweep('square', 620, 1250, 0.32, loud, { attack: 0.05 });
+        sweep('square', 1250, 620, 0.32, loud, { at: 0.32, attack: 0.05 });
+      }
       if (e.type === 'near') {
         sweep('triangle', 760, 1180, 0.12, 0.07);
         if (Math.random() < 0.3) horn(false, e.side);

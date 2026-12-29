@@ -114,22 +114,58 @@ export function createScenery(scene, texture) {
 
   scene.add(tunnel, bridge, walls, station);
 
+  // the drop-off turn-off, one built for each side of the road (z = 0 is the middle of the bay)
+  const tarmac = new THREE.MeshStandardMaterial({ color: 0x2a2d34, roughness: 0.8 });
+  const green = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x2cff7a).multiplyScalar(1.6) });
+  const board = texture(512, 192, (g, w, h) => {
+    g.fillStyle = '#0b6b45'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#fff'; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20);
+    g.fillStyle = '#fff'; g.textAlign = 'center';
+    g.font = 'bold 66px system-ui'; g.fillText('NIGHTOWL 24H', w / 2, 88);
+    g.font = 'bold 44px system-ui'; g.fillText('PICK UP \u00B7 DROP OFF', w / 2, 156);
+  });
+  const boardPaint = new THREE.MeshBasicMaterial({ map: board, color: new THREE.Color(1.3, 1.3, 1.3) });
+  const bays = [-1, 1].map((s) => {
+    const bay = new THREE.Group();
+    add(bay, 13, 150, tarmac, s * 15.9, 0.004, 0, -Math.PI / 2);
+    for (let z = -44; z <= 44; z += 8) box(bay, 0.14, 0.05, 4, green, s * 10.2, 0.04, z); // where to pull in
+    box(bay, 8, 0.7, 34, red, s * 15, 6.3, 0);
+    for (const z of [-11, 0, 11]) box(bay, 6, 0.06, 1.4, white, s * 15, 5.92, z);
+    for (const z of [-15, 15]) box(bay, 0.35, 6, 0.35, concrete, s * 18.4, 3, z);
+    for (const z of [-9, 0, 9]) { box(bay, 0.7, 1.6, 0.5, red, s * 17, 0.8, z); box(bay, 0.5, 0.3, 0.52, white, s * 17, 1.35, z); }
+    add(bay, 6, 2.25, boardPaint, s * 13, 5, 74); // the far-side sign you see on the way in
+    bay.children.at(-1).position.z = 40;
+    box(bay, 0.25, 4, 0.25, concrete, s * 17, 2, 40);
+    bay.visible = false;
+    scene.add(bay);
+    return bay;
+  });
+  let exit = null; // { side, z } while there is a turn-off on the road
+  const inExit = (from, to) => !!exit && from < exit.z + 90 && to > exit.z - 90;
+
   const travel = (group, scroll, dt, length, every) => {
     group.position.z += scroll * dt;
     if (group.position.z - length > 150) group.position.z -= every;
   };
 
   return {
-    update(scroll, dt) {
+    update(scroll, dt, stop) {
+      exit = stop || null;
+      bays.forEach((bay, i) => {
+        bay.visible = !!exit && (i ? 1 : -1) === exit.side && exit.z > -500;
+        if (bay.visible) bay.position.z = exit.z;
+      });
       travel(tunnel, scroll, dt, TUNNEL, TUNNEL_EVERY);
       travel(bridge, scroll, dt, 0, BRIDGE_EVERY);
       travel(walls, scroll, dt, WALL_LONG, WALL_EVERY);
       travel(station, scroll, dt, 20, STATION_EVERY);
-      station.visible = !this.covers(station.position.z) && !this.covers(station.position.z - 18);
-      bridge.visible = !this.covers(bridge.position.z);
+      // nothing may stand in a turn-off
+      station.visible = !this.covers(station.position.z) && !this.covers(station.position.z - 18) && !inExit(station.position.z - 18, station.position.z);
+      walls.visible = !inExit(walls.position.z - WALL_LONG, walls.position.z);
+      bridge.visible = !this.covers(bridge.position.z) && !inExit(bridge.position.z - 5, bridge.position.z + 5);
     },
     get z() { return tunnel.position.z; },
-    get bridgeZ() { return bridge.position.z; },
+    get bridgeZ() { return bridge.visible ? bridge.position.z : -1e4; },
     // is this spot along the road inside the tunnel?
     covers: (z) => z < tunnel.position.z + 6 && z > tunnel.position.z - TUNNEL - 6,
   };

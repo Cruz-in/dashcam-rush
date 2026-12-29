@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { bakeGeometries } from './bake.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const std = (color, roughness, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
 const lit = (color, strength) => new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength) });
@@ -22,6 +23,8 @@ export const MATERIALS = {
 };
 for (const name of ['dark', 'chrome', 'trailer']) MATERIALS[name].vertexColors = true; // carry the baked shading
 const amber = lit(0xffa000, 5);
+// vehicle lights: the only things still drawn when a tunnel blacks out
+for (const m of [MATERIALS.tail, MATERIALS.head, MATERIALS.marker, amber]) m.userData.lamp = true;
 const blinkerShape = new THREE.SphereGeometry(0.085, 10, 8);
 
 // ---- shape helpers ----
@@ -240,8 +243,51 @@ function shadow(w, l) {
   return m;
 }
 
+// ---- downloaded models (CC0, see README). Until one arrives, or if it fails, the built-in body is used ----
+// size: the box it is stretched to (matches the hitbox); turn: spins it so its nose points to -z
+const MODELS = {
+  truck: { file: 'semi-truck-with-trailer', size: [2.5, 3.5, 11], turn: Math.PI },
+};
+const loaded = {};
+for (const [type, { file, size, turn }] of Object.entries(MODELS)) {
+  new GLTFLoader().load(`assets/models/${file}.glb`, ({ scene }) => {
+    scene.rotation.y = turn;
+    const box = new THREE.Box3().setFromObject(scene), span = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+    scene.position.set(-mid.x, -box.min.y, -mid.z);
+    const fitted = new THREE.Group();
+    fitted.add(scene);
+    fitted.scale.set(size[0] / span.x, size[1] / span.y, size[2] / span.z);
+    loaded[type] = fitted;
+  });
+}
+export const hasModel = (type) => !!loaded[type];
+const lampShape = new THREE.BoxGeometry(0.3, 0.12, 0.05);
+const markerShape = new THREE.BoxGeometry(0.05, 0.09, 0.2);
+const shades = {};
+
 const built = {};
 export function makeTraffic(type, paint) {
+  if (loaded[type]) {
+    const car = new THREE.Group(), [w, , l] = MODELS[type].size;
+    car.add(loaded[type].clone(), (shades[type] ??= shadow(w * 1.4, l * 1.22)).clone());
+    for (const side of [-1, 1]) { // the textures have no light of their own
+      for (const [z, y, material] of [[l / 2 + 0.01, 1.1, MATERIALS.tail], [-l / 2 - 0.01, 0.8, MATERIALS.head]]) {
+        const lamp = new THREE.Mesh(lampShape, material);
+        lamp.position.set(side * (w / 2 - 0.3), y, z);
+        car.add(lamp);
+      }
+    }
+    if (type === 'truck') { // the yellow lights down each side of the trailer
+      for (const x of [-w / 2 - 0.01, w / 2 + 0.01]) {
+        for (const z of [-1.5, 0.7, 2.9, 5.2]) {
+          const marker = new THREE.Mesh(markerShape, MATERIALS.marker);
+          marker.position.set(x, 1.3, z);
+          car.add(marker);
+        }
+      }
+    }
+    return addBlinkers(car, w / 2, 1.1, l / 2 + 0.1);
+  }
   built[type] ??= (() => {
     if (type === 'truck') return { packed: pack(truckParts()), half: 5.5, wide: 1.2, lamp: 1.2, shade: shadow(3.4, 13.5) };
     const k = KINDS[type];
@@ -252,6 +298,10 @@ export function makeTraffic(type, paint) {
   const { packed, half, wide, lamp, shade } = built[type];
   const car = assemble(packed, paint);
   car.add(shade.clone());
+  return addBlinkers(car, wide, lamp, half);
+}
+
+function addBlinkers(car, wide, lamp, half) {
   car.userData.blinkers = [-1, 1].map((side) => {
     const m = new THREE.Mesh(blinkerShape, amber);
     m.position.set(side * (wide - 0.1), lamp, half - 0.08);

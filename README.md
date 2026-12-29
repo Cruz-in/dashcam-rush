@@ -39,10 +39,16 @@ One of you takes `logic.js` (how it plays), the other `game.js` (how it looks), 
 
 W gas, S brake, A/D steer, Space handbrake, Shift boost, M sound, T snow / rain / clear, Q less glow.
 
-Only the handbrake breaks the rear loose; countersteer to catch it. Hitting a car costs health, more the faster the hit, and the run ends when the thin bar at the top left is empty. The dashcam stutters, tears and drops bitrate now and then on purpose: its warnings on screen mean it is the camera, not your computer.
+Only the handbrake breaks the rear loose; countersteer to catch it. Hitting a car costs health, more the faster the hit, and the run ends when the battery at the top right (your health) is empty. Camera freezes, screen tears and bitrate drops are off by default: press C for a first-person view from the driver's seat with working mirrors (pixelated, no camera effects); Z smokes (gets health back) and X drinks (more points, worse steering), both switchable under GAME MODES; switch them on under VISUAL EFFECTS, or press FULL CHAOS, for more points. Their warnings on screen mean it is the camera, not your computer.
 
 Missions earn stars and stars unlock hood paint (`career.js`, check with `node career.test.mjs`). On CrazyGames or localhost `platform.js` loads their SDK; anywhere else it does nothing.
 
 A Logitech G920 (or another wheel) works too: open STEERING WHEEL on the menu and press SET UP (`wheel.js`, check with `node wheel.test.mjs`).
+
+Press F to flash your high beams. Other drivers answer in their own way: some move over, left-lane hogs need two flashes, drowsy ones wake up, and cutters may brake-check you.
+
+The semi truck is a CC0 model from [mint.gg](https://mint.gg/free-3d-models/semi-truck-with-trailer) (AI-generated). Delete its line in `MODELS` (`cars.js`) to go back to the built-in truck.
+
+Events (`gimmicks.js`, check with `node gimmicks.test.mjs`): some tunnels black out (worth five times the points), each game mode adds to your points, the screen starts calm (glitches and the camera overlay are switches), pick-up and drop-off runs use gas station turn-offs on either side (stop to collect the passenger, deliver for a triple payout, three bumps and they bail), speeding long enough brings a police chase, and two trucks sometimes squeeze a gap shut ahead of you. GAME MODES on the menu switches the heat meter, drop-off runs and black ice.
 
 Ideas for next: more player cars, police chase, day and rain toggles, two-player ghost race, leaderboard.

@@ -7,13 +7,17 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createGame, step, TUNE } from './logic.js';
 import { createHood } from './hood.js';
+import { createCockpit } from './cockpit.js';
+import { createPerson } from './person.js';
 import { createScenery } from './scenery.js';
 import { createSnow } from './snow.js';
 import { createGlass } from './glass.js';
 import { createSound } from './sound.js';
-import { coat, makeTraffic, MATERIALS } from './cars.js';
+import { coat, hasModel, makeTraffic, MATERIALS } from './cars.js';
 import { platform } from './platform.js';
 import { STEPS, learner, readWheel } from './wheel.js';
+import { createSparks } from './sparks.js';
+import { BAY, MODE_BONUS, RULES, payOf, status } from './gimmicks.js';
 import { BONUS, PAINTS, loadCareer, mission, multiplier, newRun, settle } from './career.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
@@ -218,6 +222,31 @@ for (const side of [-1, 1]) {
   scene.add(wall, cap);
 }
 
+// ---------- turn-offs ----------
+// (side, near z, far z): whatever stands along that side of the road is not drawn between the two
+const gap = { value: new THREE.Vector3() };
+function opens(material) {
+  if (material.userData.opens) return;
+  material.userData.opens = true;
+  const before = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    before.call(material, shader, renderer);
+    shader.uniforms.gap = gap;
+    shader.vertexShader = 'varying vec3 vGapAt;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 gapAt = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        gapAt = instanceMatrix * gapAt;
+      #endif
+      vGapAt = (modelMatrix * gapAt).xyz;`);
+    shader.fragmentShader = 'uniform vec3 gap; varying vec3 vGapAt;\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>',
+      '#include <clipping_planes_fragment>\nif (gap.x * vGapAt.x > 9.0 && abs(vGapAt.x) < 23.0 && vGapAt.y < 7.5 && vGapAt.z > gap.y && vGapAt.z < gap.z) discard;');
+  };
+  const key = `gap ${before}`; // the same patch over different shaders must not share a program
+  material.customProgramCacheKey = () => key;
+}
+opens(concrete);
+opens(snowCap);
+
 // ---------- roadside, all instanced. Each group repeats every `period` meters ----------
 const movers = [];
 const dummy = new THREE.Object3D();
@@ -261,7 +290,7 @@ const SP = 40, both = (make) => every(SP, (z) => [make(-1, z), make(1, z)]);
 instanced(new THREE.CylinderGeometry(0.08, 0.16, 8, 10), concrete, both((s, z) => [s * 10.3, 4, z]), SP);
 for (const s of [-1, 1]) {
   const arm = new THREE.CatmullRomCurve3([[10.3, 7.9], [10.05, 8.75], [9.1, 9.12], [7.6, 9.02]].map(([x, y]) => new THREE.Vector3(s * x, y, 0)));
-  instanced(new THREE.TubeGeometry(arm, 16, 0.065, 8), concrete, every(SP, (z) => [[0, 0, z]]), SP);
+  instanced(new THREE.TubeGeometry(arm, 16, 0.065, 8), concrete, every(SP, (z) => [[s * 0.001, 0, z]]), SP); // x only says which side
 }
 instanced(new THREE.SphereGeometry(0.5, 12, 8).scale(0.95, 0.24, 0.5), concrete, both((s, z) => [s * 7.45, 9.02, z]), SP);
 instanced(new THREE.SphereGeometry(0.5, 12, 8).scale(0.66, 0.14, 0.34), lit(0xffc070, 6), both((s, z) => [s * 7.45, 8.92, z]), SP);
@@ -308,6 +337,8 @@ for (const tint of [['#ffd58a', '#ffedc4'], ['#7dffd0', '#d8f4ff'], ['#ffc27a', 
 }
 
 // overhead highway signs
+for (const { object } of movers) opens(object.material);
+
 const SIGN_GAP = 260;
 const signs = new THREE.Group();
 [['NORTHGATE', 'EXIT 14  ·  2 km'], ['HARBOUR RD', 'KEEP LEFT'], ['MIDTOWN', 'EXIT 22  ·  5 km']].forEach(([a, b], i) => {
@@ -354,7 +385,8 @@ function hideLampsInTunnel() {
       dummy.position.set(x, y, z);
       dummy.rotation.set(rx, ry, 0);
       const at = z + object.position.z; // no lamps inside the tunnel or through an overpass
-      if (scenery.covers(at) || Math.abs(at - scenery.bridgeZ) < 5) dummy.scale.setScalar(0); else dummy.scale.set(sx, sy, sz);
+      const exit = x * gap.value.x > 0 && at > gap.value.y && at < gap.value.z; // whole lamp, not just the pole's foot
+      if (exit || scenery.covers(at) || Math.abs(at - scenery.bridgeZ) < 5) dummy.scale.setScalar(0); else dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
       object.setMatrixAt(i, dummy.matrix);
     });
@@ -398,7 +430,8 @@ function tires(dt, scroll) {
 // ---------- the dashcam, and weather ----------
 const hoodPaint = coat(0x7a2c00);
 hoodPaint.envMap = studio; // the photo's sky and lawn turn a hood this close to the lens milky
-hoodPaint.envMapIntensity = 1;
+hoodPaint.envMapIntensity = 1.3;
+hoodPaint.roughness = 0.3;
 const mount = createHood(hoodPaint);
 scene.add(mount.cabin);
 mount.lean.add(camera);
@@ -408,6 +441,8 @@ camera.fov = 76; // about 92 degrees across, like a cheap wide lens
 MATERIALS.plate.emissive.set(0xfff1dc);
 MATERIALS.plate.emissiveIntensity = 2.5;
 const glass = createGlass(camera);
+const cockpit = createCockpit(camera);
+const person = createPerson(scene);
 
 const sound = createSound();
 let weather = 'snow', wet = false, lastTick = -1, wipe = 0;
@@ -458,10 +493,10 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.72, 0.55, 0.86);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const grade = new ShaderPass({
-  uniforms: { lip: { value: 0.259 }, tDiffuse: { value: null }, cells: { value: new THREE.Vector2(640, 360) }, seed: { value: 0 }, wet: { value: 0 }, bump: { value: 0 }, gain: { value: new THREE.Vector3(1, 1, 1) }, gop: { value: 0 }, glitch: { value: 0 }, starve: { value: 0 }, tear: { value: new THREE.Vector3() }, skew: { value: 0 }, lamp: { value: 0 }, glareA: { value: new THREE.Vector3() }, glareB: { value: new THREE.Vector3() }, sweep: { value: new THREE.Vector2() }, lens: { value: 1 }, shine: { value: 1 } },
+  uniforms: { lip: { value: 0.259 }, tDiffuse: { value: null }, cells: { value: new THREE.Vector2(640, 360) }, seed: { value: 0 }, dark: { value: 0 }, beam: { value: 0 }, wet: { value: 0 }, bump: { value: 0 }, gain: { value: new THREE.Vector3(1, 1, 1) }, gop: { value: 0 }, glitch: { value: 0 }, starve: { value: 0 }, tear: { value: new THREE.Vector3() }, skew: { value: 0 }, lamp: { value: 0 }, glareA: { value: new THREE.Vector3() }, glareB: { value: new THREE.Vector3() }, sweep: { value: new THREE.Vector2() }, lens: { value: 1 }, shine: { value: 1 }, clean: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform vec3 glareA, glareB; uniform vec2 sweep; uniform float lip, seed, wet, bump, gop, skew, lamp, glitch, starve, lens, shine; uniform vec3 tear; uniform vec3 gain; uniform vec2 cells; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform vec3 glareA, glareB; uniform vec2 sweep; uniform float lip, seed, wet, bump, gop, skew, lamp, glitch, starve, lens, shine, dark, beam, clean; uniform vec3 tear; uniform vec3 gain; uniform vec2 cells; varying vec2 vUv;
     const vec3 W = vec3(0.2126, 0.7152, 0.0722);
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     // a lamp caught by the windshield: a bloom, a long smear down the glass, and the wiper's arcs lit up
@@ -552,7 +587,7 @@ const grade = new ShaderPass({
       float hood = 1.0 - smoothstep(lip - 0.045, lip, on.y);
       if (hood > 0.0) {
         vec2 back = vec2(uv.x + sin(uv.y * 190.0) * 0.004, lip + (lip - on.y) * 2.8);
-        c += max(texture2D(tDiffuse, back).rgb - 0.42, 0.0) * hood * 0.5;
+        c += max(texture2D(tDiffuse, back).rgb - 0.38, 0.0) * hood * 0.65; // how much the hood mirrors
       }
       // the dashboard ghosting on the glass, brighter as a lamp passes over
       float band = smoothstep(0.07, 0.0, abs(at.y - lip - 0.045 - 0.1 * (at.x - 0.5) * (at.x - 0.5)));
@@ -567,9 +602,55 @@ const grade = new ShaderPass({
       // turning the lens filter down fades to the clean picture; tears and bitrate drops still show
       return mix(texture2D(tDiffuse, uv).rgb * gain + lights, mix(vec3(dot(c, W)), c, 1.08), max(lens, starve));
     }
-    void main(){ gl_FragColor = vec4(dashcam(vUv), 1.0); }`,
+    // the tunnel lights fail: pitch black but for vehicle lights, until you flash
+    vec3 blackout(vec3 c, vec2 uv){
+      if (dark <= 0.0) return c;
+      vec2 o = uv - 0.5; // the same wide-lens bend as the picture, or lamps show twice
+      vec3 raw = clean > 0.5 ? c : texture2D(tDiffuse, 0.5 + o * (0.93 + 0.2 * dot(o, o))).rgb;
+      vec2 far = (uv - vec2(0.5, 0.45)) * vec2(1.7, 2.6);
+      float reveal = clamp(beam * 1.4 * exp(-dot(far, far)), 0.0, 1.0);
+      // without a flash only the lights were drawn, so the picture already is what you can see
+      // mid-flash, keep red tail lights and anything bright (headlamps, the semis' yellow lights)
+      vec3 lamps = beam > 0.0 ? raw * max(smoothstep(0.08, 0.35, raw.r - raw.g), smoothstep(0.75, 0.95, raw.r)) : raw;
+      return mix(c, c * reveal + lamps * (1.0 - reveal), dark);
+    }
+    // first person: the same chunky pixels, nothing else
+    vec3 pixels(vec2 uv){
+      vec2 size = floor(cells * 0.75);
+      return texture2D(tDiffuse, (floor(uv * size) + 0.5) / size).rgb;
+    }
+    void main(){
+      vec3 c;
+      if (clean > 0.5) c = pixels(vUv) + (glare(vUv, glareA) + glare(vUv, glareB) + overhead(vUv)) * shine;
+      else c = dashcam(vUv);
+      gl_FragColor = vec4(blackout(c, vUv), 1.0);
+    }`,
 });
 composer.addPass(grade);
+// drunk: over everything you see, windshield or lens. amount runs 0 to 3, one for each drink
+const booze = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, amount: { value: 0 }, time: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float amount, time; varying vec2 vUv;
+    vec3 soft(vec2 uv, float r){
+      return (texture2D(tDiffuse, uv + vec2(r, r)).rgb + texture2D(tDiffuse, uv + vec2(-r, r)).rgb
+        + texture2D(tDiffuse, uv + vec2(r, -r)).rgb + texture2D(tDiffuse, uv - vec2(r, r)).rgb) * 0.25;
+    }
+    void main(){
+      vec2 uv = 0.5 + (vUv - 0.5) * (1.0 - 0.025 * amount);
+      uv += vec2(sin(uv.y * 6.0 + time * 1.3), cos(uv.x * 5.0 + time * 1.1)) * 0.005 * amount; // the world swims
+      float r = 0.0015 * amount * amount;                                                     // and will not focus
+      vec2 two = vec2(0.014 * sin(time * 0.7) + 0.006, 0.006 * cos(time * 0.9)) * amount;      // and there are two of it
+      vec3 c = mix(soft(uv, r), soft(uv + two, r), min(1.0, amount) * 0.45);
+      float edge = smoothstep(0.8 - 0.12 * amount, 0.15, length(vUv - 0.5));
+      c *= mix(1.0, edge, min(0.85, 0.3 * amount));
+      float lids = max(0.0, sin(time * 0.55) - 0.75) * 4.0 * clamp(amount - 1.5, 0.0, 1.0);    // heavy eyelids, when far gone
+      gl_FragColor = vec4(c * (1.0 - 0.85 * lids), 1.0);
+    }`,
+});
+booze.enabled = false;
+composer.addPass(booze);
 let quality = 0; // turned up by adapt() when the machine cannot keep up
 function resize() {
   // (a phone keeps a strip either side of the picture for the thumbs)
@@ -601,15 +682,22 @@ const held = new Set();
 let touchScreen = false; // the player says which, on the first screen
 const $ = (id) => document.getElementById(id);
 addEventListener('keydown', (e) => {
-  if (e.target.closest?.('#settings, #paints, #device, #wheel') && /^(Space|Enter|Arrow|Home|End|Page)/.test(e.code)) return; // arrows and space work the sliders and switches there
+  if (e.target.closest?.('#settings, #modes, #paints, #device, #wheel') && /^(Space|Enter|Arrow|Home|End|Page)/.test(e.code)) return; // arrows and space work the sliders and switches there
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   held.add(e.code);
   if (e.repeat) return;
   if (e.code === 'KeyM') sound.mute();
+  if (e.code === 'KeyH') toggleGuide();
   if (e.code === 'KeyT') {
     weather = { snow: 'rain', rain: 'clear', clear: 'snow' }[weather];
     setWet(weather === 'rain');
     applyFx();
+  }
+  if (e.code === 'KeyC') {
+    fx.driver = !fx.driver;
+    platform.set('dashcam-fx2', JSON.stringify(fx));
+    applyFx();
+    showFx();
   }
   if (e.code === 'KeyQ') { fx.glow = fx.glow ? 0 : 1; applyFx(); showFx(); }
   if (running && (e.code === 'Escape' || e.code === 'KeyP')) paused && !countUntil ? resume() : pause();
@@ -617,6 +705,20 @@ addEventListener('keydown', (e) => {
   if (!running && !$('screen').hidden && !document.body.classList.contains('choosing') && (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyR')) start();
 });
 addEventListener('keyup', (e) => held.delete(e.code));
+// the key list at the side: shown until you hide it, and remembered
+function showGuide(on) {
+  $('guide-list').hidden = !on;
+  $('guide-toggle').textContent = on ? 'HIDE CONTROLS (H)' : 'CONTROLS (H)';
+  $('guide-toggle').setAttribute('aria-expanded', on);
+}
+showGuide(platform.get('dashcam-guide') !== 'off');
+function toggleGuide() {
+  const on = $('guide-list').hidden;
+  showGuide(on);
+  platform.set('dashcam-guide', on ? 'on' : 'off');
+}
+$('guide-toggle').addEventListener('pointerdown', (e) => e.preventDefault()); // or Space, the handbrake, would press it again
+$('guide-toggle').addEventListener('click', (e) => { toggleGuide(); e.currentTarget.blur(); });
 addEventListener('blur', () => held.clear());
 // desktop or mobile: asked every visit, with the likely answer already picked out
 function choose(mobile) {
@@ -646,7 +748,7 @@ function findPad() {
 }
 function showRig(text) {
   const learned = Object.keys(rig.map).length;
-  $('wheel-status').textContent = text || (!findPad() ? 'Plug in the wheel, then press any button on it.' : learned ? 'Wheel ready.' : 'Wheel found. Press SET UP.');
+  $('wheel-status').textContent = text || (!findPad() ? 'Plug in the wheel, then press any button on it.' : learned ? (rig.map.flash ? 'Wheel ready.' : 'Wheel ready. Press SET UP AGAIN to add the high-beam button.') : 'Wheel found. Press SET UP.');
   $('wheel-setup').textContent = setup ? 'CANCEL' : learned ? 'SET UP AGAIN' : 'SET UP';
   $('wheel-skip').hidden = !setup;
 }
@@ -695,7 +797,7 @@ function readInput() {
   const steer = (key('KeyD', 'ArrowRight') ? 1 : 0) - (key('KeyA', 'ArrowLeft') ? 1 : 0);
   const brake = key('KeyS', 'ArrowDown');
   // on a touch screen the gas is held for you unless you brake
-  const input = { steer, gas: key('KeyW', 'ArrowUp') || (touchScreen && !brake), brake, boost: key('ShiftLeft', 'ShiftRight'), handbrake: key('Space') };
+  const input = { steer, gas: key('KeyW', 'ArrowUp') || (touchScreen && !brake), brake, boost: key('ShiftLeft', 'ShiftRight'), handbrake: key('Space'), flash: key('KeyF'), smoke: key('KeyZ'), drink: key('KeyX') };
   if (!pedals || !Object.keys(rig.map).length) return input;
   // keys still work alongside the wheel
   if (!steer) { input.steer = pedals.steer; input.wheel = !!rig.map.steer; }
@@ -703,6 +805,7 @@ function readInput() {
   input.brake = input.brake ? 1 : pedals.brake;
   input.boost ||= pedals.boost;
   input.handbrake ||= pedals.handbrake;
+  input.flash ||= pedals.flash;
   // with a stick it is whatever gear the stick is in; with paddles, whatever you last clicked to
   if (rig.manual) input.gear = pedals.hasStick ? pedals.gear : paddleGear;
   return input;
@@ -711,36 +814,52 @@ function readInput() {
 // ---------- visual effect settings ----------
 // sliders run 0 to 1, switches are true or false; all of it is remembered in this browser
 const EFFECTS = {
-  lens: ['Lens filter and grain', 1], blur: ['Speed blur', 1], wide: ['Wide view at speed', 1], rush: ['Road rush', 1],
-  shake: ['Camera shake', 1], glow: ['Glow', 1], glare: ['Lamp glare', true], glass: ['Windshield and wipers', true],
-  falling: ['Falling snow and rain', true], stutter: ['Camera freezes', true], tear: ['Screen tears', true],
-  bitrate: ['Bitrate drops', true], static: ['Crash static', true],
+  driver: ['First-person view (C)', false],
+  lens: ['Lens filter and grain', 0.5], blur: ['Speed blur', 0.25], wide: ['Wide view at speed', 0.5], rush: ['Road rush', 0.4],
+  shake: ['Camera shake', 0.3], glow: ['Glow', 0.8], glare: ['Lamp glare', true], glass: ['Windshield and wipers', true],
+  falling: ['Falling snow and rain', true], stutter: ['Camera freezes', false], tear: ['Screen tears', false],
+  bitrate: ['Bitrate drops', false], static: ['Crash static', false], overlay: ['Camera overlay', false],
 };
 const fx = Object.fromEntries(Object.entries(EFFECTS).map(([key, [, on]]) => [key, on]));
 try {
-  const saved = JSON.parse(platform.get('dashcam-fx')) || {};
+  const saved = JSON.parse(platform.get('dashcam-fx2')) || {};
   for (const key in fx) if (typeof saved[key] === typeof fx[key]) fx[key] = saved[key];
 } catch { /* garbled */ }
+// your own eyes, not a camera: what only a camera does to the picture is off, and pays nothing
+// shake, glare, speed blur and the wide view stay: your own eyes get those too
+const NO_CAMERA = { lens: 0, stutter: false, tear: false, bitrate: false, static: false, overlay: false };
+const cam = {}; // what is really in force
+const look = () => Object.assign(cam, fx, fx.driver && NO_CAMERA);
 // only what can actually be seen pays: no snow in clear weather, and a glitch once it has first happened
 const seen = { stutter: true, tear: true, bitrate: true };
+const MODES = { heat: ['Heat meter', true], dropoff: ['Pick-up & drop-off', false], ice: ['Black ice', false], vices: ['Smokes and drinks (Z, X)', true] };
+const modes = Object.fromEntries(Object.entries(MODES).map(([key, [, on]]) => [key, on]));
+try { Object.assign(modes, JSON.parse(platform.get('dashcam-modes')) || {}); } catch { /* garbled */ }
 const worn = () => ({
-  ...fx,
+  ...look(),
   falling: weather !== 'clear' && fx.falling, glass: weather !== 'clear' && fx.glass, glow: bloom.enabled && fx.glow,
-  stutter: seen.stutter && fx.stutter, tear: seen.tear && fx.tear, bitrate: seen.bitrate && fx.bitrate,
+  stutter: seen.stutter && cam.stutter, tear: seen.tear && cam.tear, bitrate: seen.bitrate && cam.bitrate,
 });
 function showWorth() {
-  const worth = `\u00D7${multiplier(worn()).toFixed(2)}`;
+  const worth = `\u00D7${payOf({ mult: multiplier(worn()), modes }).toFixed(2)}`;
   $('fx-worth').textContent = worth;
   $('mult').textContent = worth;
 }
 function applyFx() {
+  look();
+  cockpit.visible = cam.driver;
+  glass.show(fx.glass, !cam.driver);
+  grade.uniforms.clean.value = cam.driver ? 1 : 0;
+  camera.position.x = cam.driver ? -0.34 : 0; // the driver's seat; set here too, for switching while paused
+  if (cam.driver) cockpit.update();
   showWorth();
+  document.body.classList.toggle('overlay', cam.overlay);
   bloom.strength = 0.72 * fx.glow;
-  onGlass.enabled = fx.glass;
+  onGlass.enabled = true; // the car's inside and whatever is in your hand are drawn in this pass too
   snow.points.visible = weather === 'snow' && fx.falling;
-  grade.uniforms.lens.value = fx.lens;
-  grade.uniforms.shine.value = fx.glare ? 1 : 0;
-  $('static').style.visibility = fx.static ? '' : 'hidden';
+  grade.uniforms.lens.value = cam.lens;
+  grade.uniforms.shine.value = cam.glare ? 1 : 0;
+  $('static').style.visibility = cam.static ? '' : 'hidden';
   lastTick = -1;
 }
 function showFx() {
@@ -750,9 +869,11 @@ function showFx() {
     else Object.assign(input, { type: 'checkbox', checked: fx[key] });
     input.addEventListener('input', () => {
       fx[key] = slider ? Number(input.value) : input.checked;
-      platform.set('dashcam-fx', JSON.stringify(fx));
+      platform.set('dashcam-fx2', JSON.stringify(fx));
       applyFx();
+      if (key === 'driver') showFx();
     });
+    input.disabled = fx.driver && key in NO_CAMERA; // nothing for it to do in first person
     const name = document.createElement('span');
     name.textContent = label;
     if (BONUS[key]) {
@@ -765,8 +886,14 @@ function showFx() {
   }));
 }
 $('fx-reset').addEventListener('click', () => {
-  for (const key in fx) fx[key] = EFFECTS[key][1];
-  platform.set('dashcam-fx', JSON.stringify(fx));
+  for (const key in fx) if (key !== 'driver') fx[key] = EFFECTS[key][1];
+  platform.set('dashcam-fx2', JSON.stringify(fx));
+  showFx();
+  applyFx();
+});
+$('fx-chaos').addEventListener('click', () => { // everything on, for the most points
+  for (const key in fx) if (key !== 'overlay' && key !== 'driver') fx[key] = typeof fx[key] === 'number' ? 1 : true;
+  platform.set('dashcam-fx2', JSON.stringify(fx));
   showFx();
   applyFx();
 });
@@ -778,17 +905,20 @@ let career = loadCareer(platform.get('dashcam-career')), run = newRun(), toastUn
 // the pop-up for a close pass
 function callOut({ points, razor, combo }) {
   const el = $('bonus');
-  el.textContent = `${razor ? 'RAZOR CLOSE!' : 'CLOSE CALL'}${combo > 1 ? `  \u00D7${combo}` : ''}\n+${points}`;
+  el.textContent = `${razor ? 'RAZOR ' : ''}+${points}${combo > 1 ? `  \u00D7${combo}` : ''}`;
   el.classList.toggle('razor', razor);
   el.hidden = false;
   el.style.animation = 'none';
   void el.offsetWidth; // so a second pass pops again
   el.style.animation = '';
-  bonusUntil = performance.now() + 1300;
+  bonusUntil = performance.now() + 900;
 }
 const keep = () => platform.set('dashcam-career', JSON.stringify(career));
+let toastAt = -1e4;
 function toast(text, seconds = 3) {
-  $('toast').textContent = text;
+  const now = performance.now(); // two raised in the same moment are both shown
+  $('toast').textContent = now - toastAt < 100 ? `${$('toast').textContent}\n${text}` : text;
+  toastAt = now;
   toastUntil = performance.now() + seconds * 1000;
 }
 function showCareer() {
@@ -846,12 +976,13 @@ function start() {
   for (const { mesh } of meshes.values()) scene.remove(mesh); // shapes are shared, nothing to free
   meshes.clear();
   game = createGame();
+  applyModes();
   taped = 0;
   bonusUntil = 0;
   run = newRun();
   paddleGear = 1;
   platform.playing(true);
-  toast(touchScreen ? 'ARROWS STEER \u00B7 THE GAS IS ON\nPASS CLOSE TO SCORE' : 'W GAS \u00B7 A D STEER \u00B7 P PAUSE\nPASS CLOSE TO SCORE', 5);
+  toast(touchScreen ? 'ARROWS STEER \u00B7 THE GAS IS ON\nPASS CLOSE TO SCORE' : 'W GAS \u00B7 A D STEER \u00B7 F FLASH \u00B7 P PAUSE\nPASS CLOSE TO SCORE', 5);
   running = true;
   $('screen').hidden = true;
   $('go').blur();
@@ -876,6 +1007,7 @@ function showStats(record) {
 let paused = false, pausedAt = 0, countUntil = 0;
 function pause() {
   if (!running || (paused && !countUntil)) return;
+  $('cop').style.opacity = 0;
   if (!paused) pausedAt = performance.now();
   paused = true;
   countUntil = 0;
@@ -894,6 +1026,7 @@ function pause() {
   platform.playing(false);
   $('count').hidden = true;
   $('bonus').hidden = true;
+  $('beam').classList.remove('on');
   $('screen').hidden = false;
   // fade the driving out, so only the beeps are heard on the countdown
   sound.update(game, { running: false, speed: 0, throttle: 0, weather });
@@ -944,10 +1077,111 @@ function end() {
   setTimeout(() => { if (!running) $('screen').hidden = false; }, 700);
 }
 
+// ---------- blackout ----------
+// draw nothing but vehicle lights: everything solid goes black (so it still hides what is behind it),
+// everything see-through is left out, and it is all put back straight after
+const unlit = new THREE.MeshBasicMaterial({ color: 0x000000, fog: false }), black = new THREE.Color(0), haze = new THREE.Color();
+const unlitMany = unlit.clone(); // sharing one material with the instanced meshes rebuilds it every switch
+function shoot() {
+  // one mirror a frame; both when paused, since nothing else will be drawn
+  if (cam.driver) for (let n = paused ? 2 : 1; n--;) cockpit.reflect(renderer, scene, game.x, mirror);
+  composer.render();
+}
+function draw() {
+  if (!grade.uniforms.dark.value || grade.uniforms.beam.value > 0) return shoot(); // a flash shows the road
+  const undo = [], sky = scene.background;
+  scene.traverse((o) => {
+    if (!o.visible || !(o.isMesh || o.isPoints || o.isLine || o.isSprite) || o.material.userData?.lamp) return;
+    const was = o.material;
+    if (was.userData.cab) { // your own cabin: black, but still in the way
+      const hex = was.color.getHex();
+      was.color.setHex(0);
+      undo.push(() => { was.color.setHex(hex); });
+      return;
+    }
+    if (o.isMesh && !was.transparent && o !== mirror) { // hiding the mirror also skips its extra render
+      o.material = o.isInstancedMesh ? unlitMany : unlit;
+      undo.push(() => { o.material = was; });
+    } else {
+      o.visible = false;
+      undo.push(() => { o.visible = true; });
+    }
+  });
+  haze.copy(scene.fog.color);
+  scene.fog.color.copy(black);
+  scene.background = black;
+  shoot();
+  for (const put of undo) put();
+  scene.fog.color.copy(haze);
+  scene.background = sky;
+}
+
+// ---------- game modes ----------
+// the chase and the truck squeeze are always on
+const applyModes = () => {
+  game.modes = { chase: true, squeeze: true, ...modes };
+  $('smoke-button').hidden = $('drink-button').hidden = !modes.vices;
+};
+$('mode-list').replaceChildren(...Object.entries(MODES).map(([key, [label]]) => {
+  const row = document.createElement('label'), input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = !!modes[key];
+  input.addEventListener('input', () => { modes[key] = input.checked; platform.set('dashcam-modes', JSON.stringify(modes)); applyModes(); showWorth(); });
+  const name = document.createElement('span'), pay = document.createElement('em');
+  name.textContent = label;
+  pay.textContent = MODE_BONUS[key] ? ` +${Math.round(MODE_BONUS[key] * 100)}%` : '';
+  name.append(pay);
+  row.append(name, input);
+  return row;
+}));
+applyModes();
+
+// patches of black ice on the road, seen only in the high beams
+const icePaint = new THREE.MeshBasicMaterial({ color: 0x1a4a80, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false });
+const icePatches = Array.from({ length: 3 }, () => {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(0.5, 24).rotateX(-Math.PI / 2), icePaint);
+  m.visible = false;
+  scene.add(m);
+  return m;
+});
+let darkFor = 0, lightsDie = false, flashAt = -1e4;
+
+// everything the events add to the picture, once a frame
+function showGimmicks(now, dt) {
+  icePatches.forEach((m, i) => {
+    const p = running && game.patches?.[i];
+    m.visible = !!p && p.seen > 0;
+    if (p) { m.position.set(p.x, 0.03, p.z); m.scale.set(3.2, 1, p.len); }
+  });
+  // a tunnel's lights give out a moment after you are inside, and stutter as they go
+  const inside = running && scenery.covers(0);
+  if (inside && !darkFor) lightsDie = Math.random() < RULES.darkChance; // rolled once a tunnel
+  darkFor = inside ? darkFor + dt : 0;
+  const failed = lightsDie && darkFor > 1.2;
+  const out = failed && !(cam.stutter && darkFor < 1.8 && Math.floor(darkFor * 14) % 2);
+  game.dark = failed;
+  if (failed && darkFor - dt <= 1.2) toast(`LIGHTS OUT \u00B7 \u00D7${RULES.darkPay}\n${touchScreen ? 'FLASH' : 'F'} TO SEE`, 2);
+  grade.uniforms.dark.value = out ? 1 : 0;
+  grade.uniforms.beam.value = Math.max(0, 1 - (now - flashAt) / 700);
+  const lines = running ? status(game).split('\n').slice(0, 3).join('\n') : '';
+  if (running) { // heat pays too, so show the real rate
+    const rate = `\u00D7${payOf(game).toFixed(2)}`;
+    if ($('mult').textContent !== rate) $('mult').textContent = rate;
+  }
+  if ($('objective').textContent !== lines) $('objective').textContent = lines;
+  const cop = running && game.cop;
+  $('cop').style.opacity = cop ? Math.max(0.25, Math.min(1, 1.2 - cop.gap / 250)) : 0;
+}
+
+const sparks = createSparks(scene);
+let beamUntil = 0;
+// sparks come off the side of your car that is touching
+const spray = (side, z, count) => sparks.burst(game.x + side * 0.95, 0.75, Math.max(-3.2, Math.min(-1.4, z)), game.v, count);
+
 function syncTraffic() {
   for (const c of game.cars) {
     let entry = meshes.get(c);
-    const key = c.type && `${c.type}${c.color}`;
+    const key = c.type && `${c.type}${c.color}${hasModel(c.type)}`; // rebuilt once its model has arrived
     if (entry && entry.key !== key) { scene.remove(entry.mesh); meshes.delete(c); entry = null; }
     if (!c.type) continue;
     if (!entry) {
@@ -1003,7 +1237,7 @@ renderer.setAnimationLoop((now) => {
   if (paused) {
     document.body.classList.remove('playing');
     if (countUntil) countDown(now);
-    if (lastTick === -1) { composer.render(); lastTick = 0; }
+    if (lastTick === -1) { draw(); lastTick = 0; }
     return;
   }
 
@@ -1023,12 +1257,20 @@ renderer.setAnimationLoop((now) => {
           sound.beep();
         }
       }
-      if (event.type === 'scrape') shake = Math.max(shake, 0.25);
+      if (event.type === 'scrape') { shake = Math.max(shake, 0.25); spray(event.side, -2, 3); }
+      if (event.type === 'rub') { shake = Math.max(shake, 0.15); spray(event.side, event.z, 5); }
+      if (event.type === 'flash') { beamUntil = now + 140; flashAt = now; }
+      if (event.type === 'toast') toast(event.text, 2.5);
+      if (event.type === 'prize') sound.beep();
+      if (event.type === 'brakecheck') toast('BRAKE CHECK!', 1.5);
     }
   }
 
   const speed = running ? game.v : 0;
   if (running) score();
+  sparks.update(dt);
+  showGimmicks(now, dt);
+  $('beam').classList.toggle('on', now < beamUntil);
   const total = Math.floor(game.score).toLocaleString('en-US');
   if ($('total').textContent !== total) $('total').textContent = total;
   if (!$('bonus').hidden && now > bonusUntil) $('bonus').hidden = true;
@@ -1063,8 +1305,17 @@ renderer.setAnimationLoop((now) => {
   rainGeometry.attributes.position.needsUpdate = true;
 
   const bridge = scenery.bridgeZ;
-  scenery.update(scroll, dt);
-  if (running && bridge < 0 && scenery.bridgeZ >= 0 && !scenery.covers(0)) sound.whoosh(0, speed / 45);
+  game.scroll = 1 + (RUSH - 1) * fx.rush;
+  game.tunnelAt = scenery.z;
+  const stop = running ? game.stop : null;
+  scenery.update(scroll, dt, stop);
+  person.update(game, now);
+  const drunk = booze.uniforms.amount;
+  drunk.value = running ? drunk.value + ((game.drunk || 0) - drunk.value) * Math.min(1, 1.5 * dt) : 0; // it creeps up on you
+  booze.uniforms.time.value = now / 1000;
+  booze.enabled = drunk.value > 0.02;
+  gap.value.set(stop ? stop.side : 0, stop ? stop.z - BAY.half - BAY.taper : 0, stop ? stop.z + BAY.half + BAY.taper : 0);
+  if (running && bridge < 0 && bridge > -9e3 && scenery.bridgeZ >= 0 && !scenery.covers(0)) sound.whoosh(0, speed / 45);
   // over a joint: front wheels, then rear
   const joint = Math.floor((travelled - 46.6) / JOINT);
   if (running && joint !== crossed) {
@@ -1073,7 +1324,7 @@ renderer.setAnimationLoop((now) => {
   }
   crossed = joint;
   hideLampsInTunnel();
-  for (const gantry of signs.children) gantry.visible = !scenery.covers(gantry.position.z);
+  for (const gantry of signs.children) gantry.visible = !scenery.covers(gantry.position.z) && !(gap.value.x && gantry.position.z > gap.value.y && gantry.position.z < gap.value.z);
   const covered = scenery.covers(0);
   rainLines.visible = wet && !covered && fx.falling;
   snow.update(now, travelled, scenery.bridgeZ);
@@ -1092,23 +1343,25 @@ renderer.setAnimationLoop((now) => {
   // a rigid mount: the car's own heave and buzz, ringing after a hit
   mount.update(game);
   const wave = (hz) => Math.sin(now * 0.00628 * hz), fast = Math.min(1, speed / 40);
-  mount.lean.rotation.x += (0.003 * wave(1.4) * rush + 0.0022 * wave(11) * fast + shake * 0.03 * wave(9)) * fx.shake;
-  mount.lean.rotation.z += (0.0016 * wave(13) * fast + shake * 0.012 * wave(7)) * fx.shake;
+  mount.lean.rotation.x += (0.003 * wave(1.4) * rush + 0.0022 * wave(11) * fast + shake * 0.03 * wave(9)) * cam.shake;
+  mount.lean.rotation.z += (0.0016 * wave(13) * fast + shake * 0.012 * wave(7)) * cam.shake;
   camera.rotation.set(-0.07, c.yaw * 0.8 * 0.4, 0, 'YXZ'); // swings with the car, keeps the road in frame
   // the mount buzzes on its own, faster and harder with road speed and revs
   const revs = running ? c.rpm / 8000 : 0;
-  camera.position.y = 1.32 + (0.0022 * fast * wave(19) + 0.004 * rush * wave(14) + 0.0011 * revs * wave(27)) * fx.shake;
-  camera.rotation.z = (0.0016 * fast * wave(17) + 0.0028 * rush * wave(23)) * fx.shake;
+  camera.position.x = cam.driver ? -0.34 : 0; // the driver's seat
+  camera.position.y = 1.32 + (0.0022 * fast * wave(19) + 0.004 * rush * wave(14) + 0.0011 * revs * wave(27)) * cam.shake;
+  camera.rotation.z = (0.0016 * fast * wave(17) + 0.0028 * rush * wave(23)) * cam.shake + 0.008 * (game.drunk || 0) * Math.sin(now * 0.0013); // a slow, mild sway
   const flying = THREE.MathUtils.clamp((speed - 12) / 46, 0, 1);
-  blur.uniforms.amount.value = 0.25 * flying * fx.blur;
-  camera.fov += (76 + 28 * flying * fx.wide - camera.fov) * Math.min(1, 3 * dt);
+  blur.uniforms.amount.value = 0.25 * flying * cam.blur;
+  camera.fov += (76 + 28 * flying * cam.wide - camera.fov) * Math.min(1, 3 * dt);
   camera.updateProjectionMatrix();
+  cockpit.update({ hands: game.car.hands, speed: speed * 3.6, rpm: game.car.rpm, boost: game.boost, smoking: running ? game.smoking : 0, sipping: running ? game.sipping : 0, now, dt });
   // where the far edge of the hood now falls in the picture
   grade.uniforms.lip.value = (1 - 0.377 / Math.tan((camera.fov * Math.PI) / 360)) / 2;
   blur.uniforms.lip.value = grade.uniforms.lip.value;
   grade.uniforms.cells.value.set(Math.round(360 * camera.aspect), 360);
   grade.uniforms.wet.value = wet && !covered && fx.glass ? 1 : 0;
-  grade.uniforms.bump.value = shake * fx.shake;
+  grade.uniforms.bump.value = shake * cam.shake;
   const tick = Math.floor(now * 0.03); // the recorder takes 30 pictures a second
   grade.uniforms.seed.value = tick % 100;
   grade.uniforms.gop.value = (tick % 15) / 15;
@@ -1153,26 +1406,29 @@ renderer.setAnimationLoop((now) => {
   hp.style.background = game.health > 0.5 ? '#fff' : game.health > 0.25 ? '#ffb020' : '#ff3b30';
   $('charge').textContent = `${percent}%`;
   $('health').setAttribute('aria-valuenow', percent);
-  if (running && fx.stutter && now > stallAt) {
+  if (!cam.stutter) { stallEnd = 0; stallAt = Math.max(stallAt, now + 5000); }
+  if (!cam.tear) { tearEnd = 0; tearAt = Math.max(tearAt, now + 4000); }
+  if (!cam.bitrate) { dropEnd = 0; dropAt = Math.max(dropAt, now + 6000); }
+  if (running && cam.stutter && now > stallAt) {
     seen.stutter = true;
     showWorth();
     // mostly a short hitch, sometimes a proper pause
     stallEnd = now + (Math.random() < 0.75 ? rand(90, 200) : rand(300, 550));
-    stallAt = stallEnd + (Math.random() < 0.25 ? rand(150, 400) : rand(5000, 13000)); // they can come in pairs
+    stallAt = stallEnd + (Math.random() < 0.25 ? rand(150, 400) : rand(5000, 13000) / (1 + 0.3 * (game.heat || 0))); // they can come in pairs
     $('stall').firstElementChild.textContent = pick(['\u26A0 CAMERA ERROR: SD CARD SLOW', '\u26A0 RUSH-CAM: FRAMES LOST', '\u26A0 RUSH-CAM: SIGNAL INTERRUPTED']);
     sound.crackle((stallEnd - now) / 1000);
   }
-  if (running && fx.tear && now > tearAt) {
+  if (running && cam.tear && now > tearAt) {
     seen.tear = true;
     showWorth();
     tearEnd = now + rand(150, 450);
-    tearAt = tearEnd + rand(1500, 5000);
+    tearAt = tearEnd + rand(1500, 5000) / (1 + 0.3 * (game.heat || 0));
   }
-  if (running && fx.bitrate && now > dropAt) {
+  if (running && cam.bitrate && now > dropAt) {
     seen.bitrate = true;
     showWorth();
     dropEnd = now + rand(1800, 3800);
-    dropAt = dropEnd + rand(6000, 13000);
+    dropAt = dropEnd + rand(6000, 13000) / (1 + 0.3 * (game.heat || 0));
   }
   // what the player sees while the recorder chokes (the classes clear themselves)
   const stalled = running && now < stallEnd;
@@ -1199,7 +1455,7 @@ renderer.setAnimationLoop((now) => {
     const yaw = mount.cabin.rotation.y + camera.rotation.y;
     grade.uniforms.skew.value = THREE.MathUtils.clamp((yaw - lastYaw) * 30, -3, 3) * 0.009;
     lastYaw = yaw;
-    composer.render();
+    draw();
   }
 });
 

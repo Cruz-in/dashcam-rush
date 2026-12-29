@@ -70,6 +70,11 @@ export function createGlass(camera) {
   const land = (f, size, life, x, y) => Object.assign(f, { x, y, size, life, age: 0, spin: Math.random() * 6.3 });
 
   return {
+    // the windshield (snow and wipers), and the flakes stuck to the camera: your own eyes have none
+    show(windshield, lens) {
+      for (const o of [glass, ...wipers]) o.visible = windshield;
+      near.visible = windshield && lens;
+    },
     clear() { for (const f of flakes) f.life = 0; },
     // returns how far through a wipe the blades are (0 = parked)
     update(dt, speed, falling, turn, weather) {

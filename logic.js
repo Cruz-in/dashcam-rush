@@ -3,12 +3,14 @@
 // How the car itself behaves is in physics.js.
 import { createCar, drive } from './physics.js';
 import { collide, settle, bumpTraffic } from './collide.js';
+import { exiting, limitAt, payOf, runGimmicks } from './gimmicks.js';
 
 export const LANES = [-5.55, -1.85, 1.85, 5.55];
 export const WALL = 8.2;
 
 // ---- tuning knobs ----
 export const TUNE = {
+  jerk: [0, 0.3, 0.65, 1], jerkEvery: [0, 9, 5, 2.8], // by drinks: how hard the wheel is yanked, and how often (s)
   minSpeed: 8, cruise: 15, maxSpeed: 72, boostSpeed: 90, // m/s (x3.6 = km/h)
   traffic: 32,          // cars on the road
   // the traffic is one long loop around the player: a car leaving one end comes back at the other,
@@ -39,6 +41,36 @@ export const TYPES = {
   truck: { w: 2.5,  l: 11 },
 };
 const PLAYER = { w: 1.85, l: 4.4 };
+
+// who is at the wheel of the other cars (trucks are always calm)
+// calm: signals and takes their time. hog: sits in the left lane until flashed twice.
+// drowsy: wanders around their lane until flashed awake. cutter: dives across with a short signal, and brake-checks.
+function moodOf(roll) {
+  return roll < 0.62 ? 'calm' : roll < 0.75 ? 'hog' : roll < 0.88 ? 'drowsy' : 'cutter';
+}
+
+// pull over to a free lane, signalling first; the right-hand one if there is a choice
+function moveOver(s, c, signal) {
+  const next = [c.lane + 1, c.lane - 1].find((n) => n >= 0 && n < LANES.length && fits(s, n, c.z, c));
+  if (next !== undefined) { c.next = next; c.blink = signal; }
+}
+
+// high beams: whoever is ahead in your path answers in their own way
+function flash(s, events) {
+  const c = s.cars.filter((o) => o.type && o.z < 0 && o.z > -70 && Math.abs(o.x - s.x) < 2.2 && !(o.loose > 0) && !o.spun)
+    .sort((a, b) => b.z - a.z)[0];
+  if (!c || c.blink > 0 || c.from !== c.lane) return;
+  c.flashed = (c.flashed || 0) + 1;
+  if (c.mood === 'cutter' && c.z < -18) {
+    c.dv = -6; // stamps on the brakes
+    events.push({ type: 'brakecheck' });
+  } else if (c.mood === 'drowsy') {
+    c.mood = 'calm';
+    moveOver(s, c, 0.9);
+  } else if (c.mood === 'hog' ? c.flashed > 1 : s.rng() > 0.25) {
+    moveOver(s, c, 0.9);
+  }
+}
 
 // a wiper blade over one wipe: 0 parked, 1 at the far end, and back
 export const wiperSweep = (t) => (1 - Math.cos(2 * Math.PI * Math.min(1, t))) / 2;
@@ -81,12 +113,13 @@ function spawn(s, car, from, to) {
   car.type = null;
   const r = s.rng();
   const type = r < 0.6 ? 'sedan' : r < 0.85 ? 'suv' : 'truck';
+  const mood = type === 'truck' ? 'calm' : moodOf(s.rng());
   for (let i = 0; i < 30; i++) {
-    const lane = Math.floor(s.rng() * LANES.length);
+    const lane = mood === 'hog' ? 0 : Math.floor(s.rng() * LANES.length);
     const z = from + (to - from) * s.rng();
     if (!fits(s, lane, z, car) || (Math.abs(z) < 35 && Math.abs(LANES[lane] - s.x) < 1)) continue; // never on top of you
     Object.assign(car, { type, lane, from: lane, z, x: LANES[lane],
-      color: Math.floor(s.rng() * 6), blink: 0, passed: false,
+      color: Math.floor(s.rng() * 6), blink: 0, passed: false, squeeze: null, mood, flashed: 0, sway: i,
       vx: 0, dv: 0, yaw: 0, yawV: 0, loose: 0, spun: false });
     return;
   }
@@ -100,32 +133,52 @@ export function step(s, input, dt) {
 
   s.boosting = !!input.boost && s.boost > 0;
   if (s.boosting) s.boost = Math.max(0, s.boost - 0.3 * dt);
+  // drunk: the wheel answers late and wanders on its own
+  let steer = input.steer;
+  if (s.drunk && s.v > 10) {
+    s.clock = (s.clock || 0) + dt;
+    const wander = 0.07 * s.drunk * (Math.sin(s.clock * 1.7) + 0.5 * Math.sin(s.clock * 2.9));
+    s.sway = (s.sway || 0) + (Math.max(-1, Math.min(1, steer + wander)) - (s.sway || 0)) * Math.min(1, dt * (9 - 2.2 * s.drunk));
+    // and every so often your arm yanks the wheel: harder and more often with every drink
+    s.jerkWait = (s.jerkWait ?? 4) - dt;
+    if (s.jerkWait <= 0) {
+      s.jerk = (s.rng() < 0.5 ? -1 : 1) * TUNE.jerk[s.drunk];
+      s.jerkWait = TUNE.jerkEvery[s.drunk] * (0.6 + 0.8 * s.rng());
+    }
+    s.jerk = (s.jerk || 0) * Math.exp(-3 * dt);
+    steer = Math.max(-1, Math.min(1, s.sway + s.jerk));
+  } else { s.sway = s.jerk = 0; s.jerkWait = undefined; }
   // physics runs in small slices so fast slides stay stable
   const car = s.car;
   const limit = s.boosting ? TUNE.boostSpeed : TUNE.maxSpeed;
   // steering into a barrier you are already against does nothing but scrape
-  const pinned = Math.abs(s.x) >= WALL && Math.sign(input.steer) === Math.sign(s.x);
-  const controls = { steer: pinned ? 0 : input.steer, gas: input.gas, brake: input.brake, boost: s.boosting, handbrake: input.handbrake, gear: input.gear, wheel: input.wheel && !pinned };
+  const pinned = Math.abs(s.x) >= limitAt(s, Math.sign(s.x)) - 1e-6 && Math.sign(input.steer) === Math.sign(s.x);
+  const controls = { steer: pinned ? 0 : steer, gas: input.gas, brake: input.brake, boost: s.boosting, handbrake: input.handbrake, ice: s.icy, gear: input.gear, wheel: input.wheel && !pinned };
   for (let i = 0; i < 4; i++) drive(car, controls, dt / 4, limit, TUNE.cruise);
-  car.vf = Math.max(TUNE.minSpeed, car.vf);
+  const parked = s.fare?.stage === 'boarding' || s.fare?.stage === 'alighting'; // at the pumps: really stopped, not crawling
+  car.vf = parked ? 0 : Math.max(TUNE.minSpeed, car.vf);
+  if (parked) car.vx = 0;
   s.v = car.vf;
   s.vx = car.vx;
   s.dist += s.v * dt;
-  s.score += s.v * dt * 0.1 * s.mult; // mult: what the camera effects switched on are worth
+  s.score += s.v * dt * 0.1 * payOf(s); // mult: what the camera effects switched on are worth
   s.x += s.vx * dt;
 
-  if (Math.abs(s.x) > WALL || pinned) {
+  const edge = limitAt(s, Math.sign(s.x));
+  if (Math.abs(s.x) > edge || (pinned && Math.abs(s.x) >= edge - 1e-6)) {
     const side = Math.sign(s.x);
-    s.x = side * WALL;
+    s.x = side * edge;
     car.vx = 0;
-    car.spin = false; // the barrier stops a slide
-    car.vf = Math.max(TUNE.minSpeed, car.vf - 8 * dt);
-    s.combo = 0;
-    events.push({ type: 'scrape' });
+    if (!exiting(s)) { // at a turn-off the edge just guides you, no damage done
+      car.spin = false; // the barrier stops a slide
+      car.vf = Math.max(TUNE.minSpeed, car.vf - 8 * dt);
+      s.combo = 0;
+      events.push({ type: 'scrape', side });
+    }
   }
 
   s.shoulder ??= TUNE.shoulderTime;
-  s.onShoulder = Math.abs(s.x) > TUNE.shoulder;
+  s.onShoulder = Math.abs(s.x) > TUNE.shoulder && !exiting(s);
   s.shoulder = s.onShoulder ? Math.max(0, s.shoulder - dt) : Math.min(TUNE.shoulderTime, s.shoulder + TUNE.shoulderBack * dt);
   s.line ??= TUNE.lineTime;
   // only counts while you are overtaking the traffic
@@ -147,14 +200,27 @@ export function step(s, input, dt) {
   s.comboLeft -= dt;
   if (s.comboLeft <= 0) s.combo = 0;
 
+  s.flashWait = (s.flashWait || 0) - dt;
+  if (input.flash && !s.flashHeld && s.flashWait <= 0) {
+    s.flashWait = 0.15; // short, so a quick double tap counts twice
+    events.push({ type: 'flash' });
+    flash(s, events);
+  }
+  s.flashHeld = !!input.flash;
+  for (const [key, held] of [['smoke', 'smokeHeld'], ['drink', 'drinkHeld']]) { // once a press
+    if (input[key] && !s[held]) events.push({ type: key });
+    s[held] = !!input[key];
+  }
+
   for (const c of s.cars) {
     if (!c.type) { spawn(s, c, TUNE.from, TUNE.from + 60); continue; }
     const size = TYPES[c.type];
 
     c.loose -= dt;
     c.touch -= dt;
-    // lane changes, signalled for a second first
-    if (c.loose > 0 || c.spun) {
+    // lane changes, signalled for a second first. Squeeze trucks are steered by gimmicks.js
+    const held = c.squeeze || s.squeeze?.trucks.some((o) => Math.abs(o.z - c.z) < 60);
+    if (c.loose > 0 || c.spun || held) {
       c.blink = 0;
     } else if (c.blink > 0) {
       c.blink -= dt;
@@ -162,14 +228,19 @@ export function step(s, input, dt) {
         if (fits(s, c.next, c.z, c)) c.lane = c.next;
         c.blink = 0;
       }
-    } else if (c.from === c.lane && c.type !== 'truck' && c.z < -Math.max(40, 2.5 * (s.v - TUNE.trafficSpeed)) && s.rng() < 0.06 * dt) {
-      const next = c.lane + (s.rng() < 0.5 ? -1 : 1);
-      if (next >= 0 && next < LANES.length) { c.next = next; c.blink = 1; }
+    } else if (c.from === c.lane && c.type !== 'truck' && c.mood !== 'hog' && c.mood !== 'drowsy') {
+      // never right on top of you: a cutter still leaves you a second and a half to react
+      const cutter = c.mood === 'cutter', closing = s.v - TUNE.trafficSpeed;
+      if (c.z < -Math.max(cutter ? 30 : 40, (cutter ? 1.6 : 2.5) * closing) && s.rng() < (cutter ? 0.3 : 0.06) * dt) {
+        const next = c.lane + (s.rng() < 0.5 ? -1 : 1);
+        if (next >= 0 && next < LANES.length) { c.next = next; c.blink = cutter ? 0.4 : 1; }
+      }
     }
-    if (c.loose <= 0 && !c.spun) { // the driver steers back to the middle of the nearest lane
-      const dx = LANES[c.lane] - c.x;
+    if (c.loose <= 0 && !c.spun && !c.squeeze) { // the driver steers back to the middle of the nearest lane
+      const wander = c.mood === 'drowsy' ? 0.55 * Math.sin((c.sway += 1.3 * dt)) : 0;
+      const dx = LANES[c.lane] + wander - c.x;
       c.x += Math.sign(dx) * Math.min(Math.abs(dx), 2.5 * dt);
-      if (c.x === LANES[c.lane]) c.from = c.lane;
+      if (Math.abs(c.x - LANES[c.lane]) <= Math.abs(wander)) c.from = c.lane;
     }
     const speed = settle(c, TUNE.trafficSpeed, WALL + 0.1, dt);
 
@@ -190,7 +261,8 @@ export function step(s, input, dt) {
     } else if (overlapZ && apart < reach) {
       const fresh = !(c.touch > 0); // still leaning from a moment ago does no new damage
       c.touch = 0.2;
-      const impact = collide(s, c, { reach, gap, before, wall: WALL, cruise: TUNE.trafficSpeed, minSpeed: TUNE.minSpeed });
+      if (Math.abs(before) < gap) events.push({ type: 'rub', side: Math.sign(c.x - s.x) || 1, z: c.z });
+      const impact = collide(s, c, { reach, gap, before, wall: limitAt(s, Math.sign(s.x)), cruise: TUNE.trafficSpeed, minSpeed: TUNE.minSpeed });
       // shoved out of its lane, the driver needs a moment (nearest lane once recovered)
       c.loose = 2;
       c.lane = c.from = LANES.reduce((best, x, i) => (Math.abs(x - c.x) < Math.abs(LANES[best] - c.x) ? i : best), 0);
@@ -213,7 +285,7 @@ export function step(s, input, dt) {
       if (side < TUNE.nearGap && s.v >= TUNE.nearSpeed && Math.abs(s.x) <= LANES[LANES.length - 1]) {
         s.combo++;
         s.comboLeft = TUNE.comboTime;
-        const razor = side < TUNE.razorGap, points = Math.round(50 * s.combo * (razor ? 2 : 1) * s.mult);
+        const razor = side < TUNE.razorGap, points = Math.round(50 * s.combo * (razor ? 2 : 1) * payOf(s));
         s.score += points;
         s.boost = Math.min(1, s.boost + 0.12);
         events.push({ type: 'near', points, razor, combo: s.combo, side: Math.sign(c.x - s.x) });
@@ -237,5 +309,6 @@ export function step(s, input, dt) {
       if (c.z > 0 && Math.abs(o.x - c.x) < 1.6) c.z = Math.max(c.z, o.z + (TYPES[o.type].l + TYPES[c.type].l) / 2 + 1);
     }
   });
+  runGimmicks(s, events, dt, LANES);
   return events;
 }

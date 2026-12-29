@@ -10,6 +10,7 @@ export const STEPS = [
   ['handbrake', 'Press the button you want for the HANDBRAKE', 'button'],
   ['boost', 'Press the button for BOOST', 'button'],
   ['pause', 'Press the button for PAUSE', 'button'],
+  ['flash', 'Press the button to FLASH your high beams', 'button'],
   ['up', 'Pull the SHIFT UP paddle', 'button'],
   ['down', 'Pull the SHIFT DOWN paddle', 'button'],
   ...[1, 2, 3, 4, 5, 6].map((n) => [`g${n}`, `Put the shift stick in gear ${n}, then back to neutral`, 'button']),
@@ -63,7 +64,7 @@ export function readWheel(pad, map, sensitivity = 3) {
   return {
     steer: Math.abs(turn) < 0.02 ? 0 : Math.max(-1, Math.min(1, turn)),
     gas: pedal('gas'), brake: pedal('brake'),
-    handbrake: down('handbrake'), boost: down('boost'), pause: down('pause'), up: down('up'), down: down('down'),
+    handbrake: down('handbrake'), boost: down('boost'), pause: down('pause'), flash: down('flash'), up: down('up'), down: down('down'),
     gear: [1, 2, 3, 4, 5, 6].find((n) => down(`g${n}`)) || 0,
     hasStick: [1, 2, 3, 4, 5, 6].some((n) => map[`g${n}`]),
   };

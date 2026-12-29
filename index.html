@@ -24,6 +24,9 @@
   #rectag { right: 8%; top: 9%; text-align: right; }
   #dot { color: #ff2b2b; animation: blink 1.2s steps(1) infinite; }
   @keyframes blink { 50% { opacity: 0; } }
+  /* only what you need to drive, unless the camera overlay is switched on */
+  body:not(.overlay) #cam :is(.corner, #mode, #rectag, #side, #focus, #date, #timecode) { display: none; }
+  body:not(.overlay) #cam :is(#speed, #health) { top: 6%; }
   /* the battery is your health: each hit drains it */
   #health { right: 8%; top: 21%; display: flex; align-items: center; gap: .5em; font-size: .8em; }
   #cells { position: relative; width: 3.4em; height: 1.2em; border: 2px solid #fff; padding: 2px; box-shadow: 1px 1px 0 #000a; }
@@ -40,8 +43,8 @@
       linear-gradient(#fff 0 0) right bottom / 28% 2px, linear-gradient(#fff 0 0) right bottom / 2px 34%;
     background-repeat: no-repeat; }
   #date { left: 8%; bottom: 9%; }
-  #warn { left: 0; right: 0; top: 36%; text-align: center; color: #ffcf4a; }
-  #warn.bad { color: #ff3b30; animation: blink .4s steps(1) infinite; }
+  #warn { left: 0; right: 0; top: 46%; text-align: center; color: #ffcf4a; }
+  #warn.bad { color: #ff3b30; animation: blink 1s steps(1) infinite; }
   #timecode { right: 8%; bottom: 9%; }
   /* a frozen picture must read as the camera choking, not the computer: something keeps moving */
   #stall { position: fixed; top: 0; bottom: 0; left: var(--bar, 0px); right: var(--bar, 0px); pointer-events: none; display: none; overflow: hidden; }
@@ -56,7 +59,7 @@
   #static { left: var(--bar, 0px); width: calc(100% - 2 * var(--bar, 0px)); height: 100%; image-rendering: pixelated; pointer-events: none; display: none; }
   .dead #static { display: block; }
   /* the start and wreck screens are the camcorder's own on-screen menus */
-  body:has(#screen:not([hidden])) #cam :is(#mode, #speed, #rectag, #health, #side, #focus, #warn, #toast, #points, #bonus) { visibility: hidden; }
+  body:has(#screen:not([hidden])) #cam :is(#mode, #speed, #rectag, #health, #side, #focus, #warn, #toast, #points, #bonus, #objective) { visibility: hidden; }
   #screen { touch-action: pan-y; position: fixed; top: 0; bottom: 0; left: var(--bar, 0px); right: var(--bar, 0px); overflow: auto;
     display: grid; place-content: safe center; justify-items: center; gap: clamp(6px, 1.8vh, 18px); padding: 4vh 6%; text-align: center;
     font: 700 clamp(12px, min(2.6vh, 3vw), 22px)/1.4 'OCR A Extended', 'Lucida Console', Consolas, monospace; letter-spacing: .06em;
@@ -67,8 +70,7 @@
   #tag { color: #ffcf4a; }
   .dead #tag { color: #ff4438; animation: blink .8s steps(1) infinite; }
   h1 { font: 700 clamp(34px, min(10vh, 10vw), 110px)/1 'OCR A Extended', 'Lucida Console', Consolas, monospace; letter-spacing: .04em;
-    text-shadow: -4px 0 #ff2bd0b3, 4px 0 #2bffd5b3, 0 0 24px #9a7cff66, 0 4px #000; animation: jolt 4s steps(1) infinite; }
-  @keyframes jolt { 92% { transform: translateX(5px) skewX(-6deg); } 94% { transform: translateX(-4px); clip-path: inset(30% 0 22% 0); } 96% { transform: none; clip-path: none; } }
+    text-shadow: -4px 0 #ff2bd0b3, 4px 0 #2bffd5b3, 0 0 24px #9a7cff66, 0 4px #000; }
   #msg { max-width: 34em; color: #cfd3ee; }
   .dead #keys, .dead #hint { display: none; }
   #stats { display: grid; grid-template-columns: auto auto; gap: .2em 2.5em; text-align: left; border-block: 2px solid #fff6; padding: .7em 1.2em; }
@@ -90,18 +92,31 @@
   #fx label { display: flex; justify-content: space-between; align-items: center; gap: 1em; cursor: pointer; }
   #fx input { accent-color: #ffcf4a; cursor: pointer; touch-action: none; }
   #fx input[type=range] { width: 8em; }
+  #fx label:has(input:disabled) { opacity: .35; }
   #fx input[type=checkbox] { width: 1.3em; height: 1.3em; }
-  #fx-reset { font-size: .9em; border-width: 2px; padding: .3em 1.2em; }
+  #modes { width: min(100%, 36em); }
+  #modes summary { cursor: pointer; padding: .3em; }
+  #modes summary:hover, #modes summary:focus-visible { color: #ffcf4a; }
+  #mode-list label { display: flex; justify-content: center; align-items: center; gap: 1em; padding: .3em 0; font-size: max(11px, .85em); cursor: pointer; }
+  #mode-list input { accent-color: #ffcf4a; width: 1.3em; height: 1.3em; }
+  body.touch #modes { width: 100%; }
+  body.touch #modes summary { min-height: 44px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff5; }
+  body.touch #mode-list label { min-height: 40px; }
+  #objective { left: 0; right: 0; top: 16%; text-align: center; font-size: max(11px, .75em); color: #ffcf4a; }
+  #cop { position: fixed; inset: 0; pointer-events: none; opacity: 0; mix-blend-mode: screen; animation: cop 1.2s steps(1) infinite; filter: opacity(.35);
+    background: radial-gradient(ellipse 30% 60% at 0% 60%, var(--a), transparent), radial-gradient(ellipse 30% 60% at 100% 60%, var(--b), transparent); --a: #f00c; --b: #00f3; }
+  @keyframes cop { 50% { --a: #f003; --b: #00fc; background: radial-gradient(ellipse 30% 60% at 0% 60%, #f003, transparent), radial-gradient(ellipse 30% 60% at 100% 60%, #00fc, transparent); } }
+  #fx-reset, #fx-chaos { font-size: .9em; border-width: 2px; padding: .3em 1.2em; }
   #count { position: fixed; inset: 0; display: grid; place-content: center; pointer-events: none; color: #fff;
     font: 700 clamp(90px, 30vh, 260px)/1 'OCR A Extended', 'Lucida Console', Consolas, monospace; text-shadow: -6px 0 #ff2bd0b3, 6px 0 #2bffd5b3, 0 0 30px #000; }
   #count[hidden] { display: none; }
   #points { left: 0; right: 0; top: 7%; text-align: center; line-height: 1.1; }
   #total { font-size: 1.35em; }
   #mult { color: #ffcf4a; font-size: max(11px, .7em); }
-  #bonus { left: 0; right: 0; top: 23%; text-align: center; color: #fff; animation: pop .35s ease-out; }
+  #bonus { left: 0; right: 0; top: 31%; text-align: center; color: #fff; animation: pop .35s ease-out; }
   #bonus.razor { color: #ffcf4a; font-size: 1.3em; }
   @keyframes pop { from { transform: scale(1.7); opacity: 0; } }
-  #fx-worth, #fx em { color: #ffcf4a; font-style: normal; }
+  #fx-worth, #fx em, #mode-list em { color: #ffcf4a; font-style: normal; }
   #fx-note { font-size: max(11px, .75em); color: #aeb2d0; padding-top: .5em; }
   #toast { left: 0; right: 0; top: 68%; text-align: center; color: #ffcf4a; font-size: max(11px, .8em); }
   #career { width: min(100%, 30em); }
@@ -114,6 +129,14 @@
   #paints button:disabled { opacity: .45; cursor: default; }
   #paints button[aria-pressed=true] { border: 3px solid #ffcf4a; }
   #touch { display: none; }
+  /* the key list, in the black strip beside the picture */
+  #guide { position: fixed; left: 8px; top: 8px; display: none; font: 700 clamp(10px, 1.7vh, 14px)/1.4 'OCR A Extended', Consolas, monospace; color: #aeb2d0; text-shadow: 1px 1px 0 #000; }
+  body.playing:not(.touch) #guide { display: block; }
+  #guide button { font-size: 1em; letter-spacing: .04em; padding: .35em .6em; border-width: 1px; border-color: #fff6; }
+  #guide ul { list-style: none; margin-top: 6px; padding: .5em .7em; width: max-content; background: #05070dcc; border: 1px solid #fff3; }
+  #guide ul[hidden] { display: none; }
+  #guide li { display: flex; gap: .8em; }
+  #guide li b { color: #ffcf4a; min-width: 3.6em; }
   body.touch.playing #touch { display: block; }
   body.touch #keys, body.touch #hint { display: none; }
   #touch button { position: fixed; touch-action: none; -webkit-tap-highlight-color: transparent; min-width: 0; padding: 0; border-radius: 20px; color: #fff;
@@ -130,6 +153,13 @@
   #touch #boost-button { height: 19vh; min-height: 48px; border-color: #ffcf4a; color: #ffcf4a;
     background: linear-gradient(to top, #ffcf4a59 var(--charge, 0%), #ffffff0a var(--charge, 0%)); }
   #touch #boost-button:active { background: #ffcf4a99; }
+  #beam { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .12s; mix-blend-mode: screen;
+    background: radial-gradient(ellipse 38% 26% at 50% 57%, #fff6dcd9, #fff6dc40 55%, transparent 100%); }
+  #beam.on { opacity: 1; transition: none; }
+  #touch #flash-button { top: max(8px, env(safe-area-inset-top)); left: 9px; width: calc(var(--bar, 0px) - 18px); height: 44px; }
+  #touch :is(#smoke-button, #drink-button) { left: 9px; width: calc(var(--bar, 0px) - 18px); height: 40px; }
+  #touch #smoke-button { top: calc(max(8px, env(safe-area-inset-top)) + 50px); }
+  #touch #drink-button { top: calc(max(8px, env(safe-area-inset-top)) + 96px); }
   #touch #drift-button { height: 21vh; min-height: 52px; }
   #touch #brake-button { height: 29vh; min-height: 64px; border-color: #ff5a50; color: #ff8a82; }
   #touch #pause-button { top: max(8px, env(safe-area-inset-top)); right: 9px; width: calc(var(--bar, 0px) - 18px); height: 44px; }
@@ -163,7 +193,7 @@
   #wheel button { font-size: .9em; border-width: 2px; padding: .3em 1.2em; }
   #wheel label { display: flex; justify-content: center; align-items: center; gap: 1em; padding: .25em 0; font-size: max(11px, .85em); cursor: pointer; }
   #wheel input { accent-color: #ffcf4a; }
-  @media (prefers-reduced-motion: reduce) { h1, .dead #tag, #bonus { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .dead #tag, #bonus, #cop { animation: none; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -188,13 +218,23 @@ F2.0</span>
   <span id="points"><b id="total">0</b>
 <small id="mult"></small></span>
   <span id="bonus" role="status" hidden></span>
+  <span id="objective" role="status"></span>
   <span id="warn" role="status"></span>
   <span id="toast" role="status" hidden></span>
   <span id="date" aria-hidden="true"></span>
   <span id="timecode" aria-hidden="true">00:00:00:00</span>
 </div>
+<div id="beam" aria-hidden="true"></div>
+<div id="cop" aria-hidden="true"></div>
+<aside id="guide" aria-label="Controls">
+  <button type="button" id="guide-toggle" aria-controls="guide-list" aria-expanded="true">HIDE CONTROLS (H)</button>
+  <ul id="guide-list"><li><b>W</b>gas</li><li><b>S</b>brake</li><li><b>A D</b>steer</li><li><b>SPACE</b>handbrake</li><li><b>SHIFT</b>boost</li><li><b>F</b>high beams</li><li><b>C</b>view</li><li><b>Z</b>smoke</li><li><b>X</b>drink</li><li><b>T</b>weather</li><li><b>M</b>sound</li><li><b>P</b>pause</li></ul>
+</aside>
 <div id="touch">
   <button type="button" id="pause-button" aria-label="Pause">&#10074;&#10074;</button>
+  <button type="button" data-key="KeyF" id="flash-button">FLASH</button>
+  <button type="button" data-key="KeyZ" id="smoke-button">SMOKE</button>
+  <button type="button" data-key="KeyX" id="drink-button">DRINK</button>
   <div class="pad left"><button type="button" data-key="ArrowLeft" aria-label="Steer left">&#9664;</button><button type="button" data-key="ArrowRight" aria-label="Steer right">&#9654;</button></div>
   <div class="pad right"><button type="button" data-key="ShiftLeft" id="boost-button">BOOST</button><button type="button" data-key="Space" id="drift-button">DRIFT</button><button type="button" data-key="KeyS" id="brake-button">BRAKE</button></div>
 </div>
@@ -230,7 +270,11 @@ F2.0</span>
     <summary>VISUAL EFFECTS &middot; SCORE <b id="fx-worth"></b></summary>
     <p id="fx-note">More effects make it harder to see, and every point is worth more. Glitches start paying once they start happening.</p>
     <div id="fx"></div>
-    <button id="fx-reset" type="button">RESET</button>
+    <button id="fx-reset" type="button">CALM</button> <button id="fx-chaos" type="button">FULL CHAOS</button>
+  </details>
+  <details id="modes">
+    <summary>GAME MODES</summary>
+    <div id="mode-list"></div>
   </details>
   <details id="wheel">
     <summary>STEERING WHEEL</summary>
@@ -242,8 +286,8 @@ F2.0</span>
   <div id="keys">
     <span><b>A D</b> steer</span><span><b>W</b> gas</span>
     <span><b>S</b> brake</span><span><b>SPACE</b> handbrake</span>
-    <span><b>SHIFT</b> boost</span><span><b>T</b> weather</span>
-    <span><b>M</b> sound</span><span><b>Q</b> less glow</span>
+    <span><b>SHIFT</b> boost</span><span><b>F</b> high beams</span><span><b>T</b> weather</span>
+    <span><b>C</b> view</span><span><b>Z</b> smoke</span><span><b>X</b> drink</span><span><b>M</b> sound</span><span><b>Q</b> less glow</span>
     <span><b>ESC P</b> pause</span>
   </div>
   <p id="hint">Turn and hold Space to throw the rear out, then countersteer to catch it. Arrows steer too.</p>

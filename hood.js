@@ -29,7 +29,7 @@ export function createHood(paint) {
   for (const [x, y, rx, ry, color] of [[92, 70, 16, 46, '255,150,60'], [34, 190, 11, 34, '255,170,90'], [64, 140, 60, 5, '150,160,220']]) {
     g2.save(); g2.translate(x, y); g2.scale(rx / ry, 1);
     const spot = g2.createRadialGradient(0, 0, 0, 0, 0, ry);
-    spot.addColorStop(0, `rgba(${color},0.3)`); spot.addColorStop(1, `rgba(${color},0)`);
+    spot.addColorStop(0, `rgba(${color},0.38)`); spot.addColorStop(1, `rgba(${color},0)`);
     g2.fillStyle = spot; g2.fillRect(-ry * 6, -ry, ry * 12, ry * 2);
     g2.restore();
   }

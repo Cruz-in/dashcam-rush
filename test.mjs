@@ -279,3 +279,26 @@ assert.ok(windOnGlass(10) < windOnGlass(30) && windOnGlass(30) < windOnGlass(60)
 assert.ok(wiperSweep(0) === 0 && wiperSweep(0.5) === 1 && wiperSweep(1) < 1e-9, 'a wipe goes out and parks again');
 console.log('200 km/h at', times[200].toFixed(1), 's, 255 at', times[255].toFixed(1), 's');
 console.log('all good');
+
+// high beams and drivers: each kind answers a flash in its own way, and rubbing doors raises sparks
+{
+  const ask = (mood, times, z = -30) => {
+    const g = createGame(() => 0.9), c = { type: 'sedan', lane: 1, from: 1, z, x: LANES[1], color: 0, blink: 0, vx: 0, dv: 0, yaw: 0, yawV: 0, loose: 0, mood, flashed: 0, sway: 0 };
+    g.cars = [c];
+    g.x = LANES[1];
+    const seen = [];
+    for (let i = 0; i < times; i++) {
+      seen.push(...step(g, { steer: 0, flash: true }, 1 / 60));
+      for (let j = 0; j < 30; j++) step(g, { steer: 0 }, 1 / 60);
+    }
+    return { c, seen: seen.map((e) => e.type) };
+  };
+  assert(ask('calm', 1).seen.includes('flash') && ask('calm', 1).c.next === 2, 'a calm driver moves over');
+  assert(ask('hog', 1).c.next === undefined && ask('hog', 2).c.next === 2, 'a hog needs two flashes');
+  assert(ask('drowsy', 1).c.mood === 'calm', 'a flash wakes a drowsy driver');
+  assert(ask('cutter', 1).seen.includes('brakecheck'), 'a cutter brake-checks');
+  const g = createGame(() => 0.9);
+  g.cars = [{ type: 'sedan', lane: 2, from: 2, z: 0, x: g.x + 1.6, color: 0, blink: 0, vx: 0, dv: 0, yaw: 0, yawV: 0, loose: 0, mood: 'calm' }];
+  assert(step(g, { steer: 0 }, 1 / 60).some((e) => e.type === 'rub' && e.side === 1), 'side contact throws sparks');
+  console.log('drivers ok');
+}

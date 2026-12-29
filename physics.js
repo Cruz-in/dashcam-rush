@@ -79,7 +79,7 @@ export function drive(c, input, dt, limit, cruise) {
   if (manual) manualGears(c, input.gear, dt);
   else { c.neutral = false; shiftGears(c, gas, !input.brake && c.vf <= cruise + 0.5, dt); }
   // a light brake never slows less than lifting off does
-  let slowing = Math.max(input.brake ? CAR.braking * stamp : 0, CAR.coast + c.vf * c.vf * 0.0006);
+  let slowing = Math.max(input.brake ? CAR.braking * stamp * (input.ice ? 0.3 : 1) : 0, CAR.coast + c.vf * c.vf * 0.0006);
   // too fast for the gear you just grabbed: the engine drags you down to it
   const overRev = manual && !c.neutral && c.vf > GEARS[c.gear] + 0.1;
   if (overRev) { target = Math.min(target, GEARS[c.gear]); slowing = Math.max(slowing, 8); }
@@ -137,7 +137,8 @@ export function drive(c, input, dt, limit, cruise) {
   c.vf -= CAR.scrub * heavy * Math.min(1, Math.abs(c.hands)) * dt; // turning costs speed
   const vxBefore = c.vx;
   if (c.spin) c.vx = ease(c.vx, reach * clamp(c.drift * 0.9 + c.hands * 0.45, 1), CAR.carry, dt);
-  else c.vx = ease(c.vx, reach * clamp(c.hands, 1), CAR.grip * (1 - CAR.numb * heavy), dt);
+  // on black ice the car all but stops listening
+  else c.vx = ease(c.vx, reach * clamp(c.hands, 1), CAR.grip * (1 - CAR.numb * heavy) * (input.ice ? 0.08 : 1), dt);
   const ay = (c.vx - vxBefore) / dt;
   c.nose = ease(c.nose, Math.atan2(c.vx, c.vf), 10, dt); // a wall or a car stops vx at once; the nose turns, never snaps
   c.yaw = clamp(c.nose + c.drift, 1.4);
