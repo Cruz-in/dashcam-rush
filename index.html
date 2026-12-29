@@ -43,7 +43,9 @@
       linear-gradient(#fff 0 0) right bottom / 28% 2px, linear-gradient(#fff 0 0) right bottom / 2px 34%;
     background-repeat: no-repeat; }
   #date { left: 8%; bottom: 9%; }
-  #warn { left: 0; right: 0; top: 46%; text-align: center; color: #ffcf4a; }
+  #warn { left: 0; right: 0; top: 78%; text-align: center; color: #ffcf4a; }
+  #ring { position: absolute; left: 50%; top: 58%; transform: translate(-50%, -50%); text-align: center; color: #ffe066; pointer-events: none; }
+  #ring svg { display: block; width: clamp(96px, 17vh, 150px); margin: 0 auto 4px; }
   #warn.bad { color: #ff3b30; animation: blink 1s steps(1) infinite; }
   #timecode { right: 8%; bottom: 9%; }
   /* a frozen picture must read as the camera choking, not the computer: something keeps moving */
@@ -59,7 +61,6 @@
   #static { left: var(--bar, 0px); width: calc(100% - 2 * var(--bar, 0px)); height: 100%; image-rendering: pixelated; pointer-events: none; display: none; }
   .dead #static { display: block; }
   /* the start and wreck screens are the camcorder's own on-screen menus */
-  body:has(#screen:not([hidden])) #cam :is(#mode, #speed, #rectag, #health, #side, #focus, #warn, #toast, #points, #bonus, #objective) { visibility: hidden; }
   #screen { touch-action: pan-y; position: fixed; top: 0; bottom: 0; left: var(--bar, 0px); right: var(--bar, 0px); overflow: auto;
     display: grid; place-content: safe center; justify-items: center; gap: clamp(6px, 1.8vh, 18px); padding: 4vh 6%; text-align: center;
     font: 700 clamp(12px, min(2.6vh, 3vw), 22px)/1.4 'OCR A Extended', 'Lucida Console', Consolas, monospace; letter-spacing: .06em;
@@ -72,7 +73,6 @@
   h1 { font: 700 clamp(34px, min(10vh, 10vw), 110px)/1 'OCR A Extended', 'Lucida Console', Consolas, monospace; letter-spacing: .04em;
     text-shadow: -4px 0 #ff2bd0b3, 4px 0 #2bffd5b3, 0 0 24px #9a7cff66, 0 4px #000; }
   #msg { max-width: 34em; color: #cfd3ee; }
-  .dead #keys, .dead #hint { display: none; }
   #stats { display: grid; grid-template-columns: auto auto; gap: .2em 2.5em; text-align: left; border-block: 2px solid #fff6; padding: .7em 1.2em; }
   #stats[hidden] { display: none; }
   #stats dt { color: #aeb2d0; }
@@ -85,22 +85,15 @@
   #keys { display: grid; grid-template-columns: repeat(2, auto); gap: .15em 2.2em; text-align: left; font-size: max(11px, .8em); color: #aeb2d0; }
   #keys b { color: #fff; }
   #hint { font-size: max(11px, .75em); color: #8d91b0; max-width: 46em; }
-  #settings { width: min(100%, 36em); }
-  #settings summary { cursor: pointer; padding: .3em; }
-  #settings summary:hover, #settings summary:focus-visible { color: #ffcf4a; }
   #fx { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15em), 1fr)); gap: .5em 2em; padding: .8em 0; text-align: left; font-size: .85em; }
   #fx label { display: flex; justify-content: space-between; align-items: center; gap: 1em; cursor: pointer; }
   #fx input { accent-color: #ffcf4a; cursor: pointer; touch-action: none; }
   #fx input[type=range] { width: 8em; }
   #fx label:has(input:disabled) { opacity: .35; }
-  #fx input[type=checkbox] { width: 1.3em; height: 1.3em; }
-  #modes { width: min(100%, 36em); }
-  #modes summary { cursor: pointer; padding: .3em; }
-  #modes summary:hover, #modes summary:focus-visible { color: #ffcf4a; }
+  #fx input[type=checkbox] { width: 24px; height: 24px; }
+  #fx input[type=range] { height: 24px; }
   #mode-list label { display: flex; justify-content: center; align-items: center; gap: 1em; padding: .3em 0; font-size: max(11px, .85em); cursor: pointer; }
-  #mode-list input { accent-color: #ffcf4a; width: 1.3em; height: 1.3em; }
-  body.touch #modes { width: 100%; }
-  body.touch #modes summary { min-height: 44px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff5; }
+  #mode-list input { accent-color: #ffcf4a; width: 24px; height: 24px; cursor: pointer; }
   body.touch #mode-list label { min-height: 40px; }
   #objective { left: 0; right: 0; top: 16%; text-align: center; font-size: max(11px, .75em); color: #ffcf4a; }
   #cop { position: fixed; inset: 0; pointer-events: none; opacity: 0; mix-blend-mode: screen; animation: cop 1.2s steps(1) infinite; filter: opacity(.35);
@@ -119,9 +112,8 @@
   #fx-worth, #fx em, #mode-list em { color: #ffcf4a; font-style: normal; }
   #fx-note { font-size: max(11px, .75em); color: #aeb2d0; padding-top: .5em; }
   #toast { left: 0; right: 0; top: 68%; text-align: center; color: #ffcf4a; font-size: max(11px, .8em); }
-  #career { width: min(100%, 30em); }
-  #stars { color: #ffcf4a; margin-left: .5em; }
-  #missions { list-style: none; padding: .4em 0; text-align: left; font-size: max(11px, .85em); }
+  #stars { color: #ffcf4a; }
+  #missions { list-style: none; padding: 0 0 .8em; text-align: left; font-size: max(11px, .85em); }
   #missions li { display: flex; justify-content: space-between; gap: 1em; border-bottom: 1px solid #fff3; padding: .25em 0; }
   #missions span { color: #aeb2d0; white-space: nowrap; }
   #paints { display: flex; flex-wrap: wrap; justify-content: center; gap: .5em; }
@@ -148,7 +140,7 @@
   #touch .pad button { position: static; }
   #touch .left { left: 0; }
   #touch .left button { width: calc((var(--bar, 0px) - 20px) / 2); height: 46vh; font-size: 28px; }
-  body.driver #touch .left button { height: min(46vh, calc(100dvh - 204px - env(safe-area-inset-top))); } /* room for JOINT above */
+  body:is(.driver, .free) #touch .left button { height: min(46vh, calc(100dvh - 204px - env(safe-area-inset-top))); } /* room for JOINT above */
   #touch .right { right: 0; flex-direction: column; }
   #touch .right button { width: calc(var(--bar, 0px) - 18px); }
   #touch #boost-button { height: 19vh; min-height: 48px; border-color: #ffcf4a; color: #ffcf4a;
@@ -170,39 +162,59 @@
   .col { display: contents; }
   body.touch:not(.choosing) #screen { left: 0; right: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); place-content: stretch; gap: 0 4vw;
     padding: 3vh max(4vw, env(safe-area-inset-right)) 3vh max(4vw, env(safe-area-inset-left)); overflow: hidden; }
-  body.touch:not(.choosing) .col { display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 2.4vh; min-height: 0; overflow: auto; }
+  body.touch:not(.choosing) #screen[data-panel] { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  body.touch #panels { overflow: auto; min-height: 0; justify-self: center; }
+  body.touch:not(.choosing) #screen:not([data-panel]) .col { display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 2.4vh; min-height: 0; overflow: auto; }
   body.touch h1 { font-size: clamp(30px, 12vh, 70px); }
   body.touch #screen:has(#stats:not([hidden])) #msg { display: none; }
   body.touch #stats { grid-template-columns: repeat(2, auto auto); gap: .2em 1.2em; padding: .5em .8em; }
   body.touch #go { min-width: 60%; min-height: 56px; }
-  body.touch #career, body.touch #settings { width: 100%; }
   body.touch #paints button { width: 44px; height: 44px; }
-  body.touch #settings summary { min-height: 44px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff5; }
   body.touch #fx label { min-height: 40px; }
   body.touch #fx input[type=checkbox] { width: 26px; height: 26px; }
   body.touch #device button { min-width: 40%; min-height: 64px; }
-  body.choosing #screen :is(#msg, #stats, #go, .extra) { display: none; }
+  body.choosing #screen :is(#msg, #stats, #go, #tabs, #panels, #menu-button) { display: none; }
   body:not(.choosing) #device { display: none; }
   /* the two ways to play, picked before a run */
-  #style { display: flex; gap: 10px; justify-content: center; max-width: 520px; }
-  #style[hidden], body.choosing #style { display: none; }
-  #style button { flex: 1; font-size: 12px; line-height: 1.35; padding: 8px 10px; border: 1px solid #fff5; opacity: .65; }
+  #style { display: flex; gap: 10px; justify-content: center; max-width: 620px; }
+  body.choosing #style { display: none; }
+  #style button { flex: 1; font-size: 13px; line-height: 1.35; padding: 8px 10px; border: 1px solid #fff5; opacity: .65; }
   #style button b { display: block; font-size: 15px; color: #ffcf4a; margin-bottom: 3px; }
   #style button[aria-pressed="true"] { opacity: 1; border-color: #ffcf4a; background: #ffcf4a22; }
-  body:not(.driver) .vice { display: none; }
-  body.touch .desk-only { display: none; }
+  body:not(.driver):not(.free) .vice { display: none !important; }
+  /* free mode: both cameras and every game mode, from the start or pause menu; nothing about points */
+  #cam-pick { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  #cam-pick button { font-size: max(12px, .8em); min-height: 44px; padding: 0 1em; border: 1px solid #fff5; opacity: .65; }
+  #cam-pick button[aria-pressed="true"] { opacity: 1; border-color: #ffcf4a; background: #ffcf4a22; }
+  body:not(.free) .free-only, body.choosing .free-only { display: none !important; }
+  body.free :is(#points, #bonus, .pts, #fx em, #mode-list em, #fx-worth, #missions) { display: none !important; }
+  body.free #screen[data-state=pause] #tabs [data-panel=modes] { display: inline-block; }
+  #screen[data-state=wreck] #cam-pick, #screen[data-state=wreck] #j-pick, body.choosing #j-pick { display: none; }
+  #j-pick { align-self: center; font-size: max(12px, .8em); min-height: 44px; padding: 0 1em; border: 1px solid #fff5; }
+  body.touch .desk-only { display: none !important; }
   #device { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
   #device p { width: 100%; opacity: 1; }
   #rotate { display: none; position: fixed; inset: 0; z-index: 9; place-content: center; text-align: center; padding: 20px; background: #05070d; font: 700 20px 'OCR A Extended', Consolas, monospace; }
   @media (orientation: portrait) { body.touch #rotate { display: grid; } }
-  #wheel { width: min(100%, 36em); }
-  body.touch #wheel { display: none; }
-  #wheel summary { cursor: pointer; padding: .3em; }
-  #wheel summary:hover, #wheel summary:focus-visible { color: #ffcf4a; }
   #wheel p { opacity: 1; padding: .3em 0; font-size: max(11px, .85em); }
   #wheel button { font-size: .9em; border-width: 2px; padding: .3em 1.2em; }
   #wheel label { display: flex; justify-content: center; align-items: center; gap: 1em; padding: .25em 0; font-size: max(11px, .85em); cursor: pointer; }
-  #wheel input { accent-color: #ffcf4a; }
+  #wheel input { accent-color: #ffcf4a; min-width: 24px; min-height: 24px; }
+  /* one screen, one job: the start, pause and wreck menus show only what belongs to them */
+  #screen[data-state=main] :is(#stats, #menu-button) { display: none; }
+  #screen[data-state=pause] :is(#style, #msg, #tabs [data-panel]:not([data-panel=controls])) { display: none; }
+  #screen[data-state=wreck] :is(#style, #tabs) { display: none; }
+  #menu-button { font-size: 1em; border-width: 2px; border-color: #fff8; padding: .5em 1.4em; }
+  #tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 36em; }
+  #tabs button { font-size: max(12px, .8em); letter-spacing: .06em; padding: 0 .9em; min-height: 44px; border: 1px solid #fff7; }
+  #tabs b { color: #ffcf4a; }
+  #tabs button:hover b, #tabs button:focus-visible b { color: inherit; }
+  #panels { display: none; width: min(100%, 36em); }
+  #screen[data-panel] .col { display: none; }
+  #screen[data-panel] #panels { display: block; }
+  #panels h2 { font-size: 1.3em; color: #ffcf4a; padding: .6em 0; }
+  #back { font-size: 1em; border-width: 2px; padding: 0 1.2em; min-height: 44px; }
+  body:has(#screen:not([hidden])) #cam { visibility: hidden; }
   @media (prefers-reduced-motion: reduce) { .dead #tag, #bonus, #cop { animation: none; } }
 </style>
 <script type="importmap">
@@ -231,6 +243,16 @@ F2.0</span>
   <span id="objective" role="status"></span>
   <span id="warn" role="status"></span>
   <span id="toast" role="status" hidden></span>
+  <div id="ring" hidden>
+    <svg viewBox="0 0 256 256" aria-hidden="true">
+      <rect width="256" height="256" rx="40" fill="#141220" fill-opacity="0.72"/>
+      <circle cx="128" cy="128" r="92" fill="#5ad1ff" fill-opacity="0.14" stroke="#8fb4c4" stroke-width="4"/>
+      <circle cx="128" cy="128" r="65" fill="none" stroke="#ffe066" stroke-width="6"/>
+      <circle id="ring-move" cx="128" cy="128" r="115" fill="none" stroke="#5ad1ff" stroke-width="10"/>
+      <circle cx="128" cy="128" r="5" fill="#5ad1ff"/>
+    </svg>
+    <span>TAP ON GOLD</span>
+  </div>
   <span id="date" aria-hidden="true"></span>
   <span id="timecode" aria-hidden="true">00:00:00:00</span>
 </div>
@@ -238,7 +260,7 @@ F2.0</span>
 <div id="cop" aria-hidden="true"></div>
 <aside id="guide" aria-label="Controls">
   <button type="button" id="guide-toggle" aria-controls="guide-list" aria-expanded="true">HIDE CONTROLS (H)</button>
-  <ul id="guide-list"><li><b>W</b>gas</li><li><b>S</b>brake</li><li><b>A D</b>steer</li><li><b>SPACE</b>handbrake</li><li><b>SHIFT</b>boost</li><li><b>F</b>high beams</li><li class="vice"><b>Z</b>smoke</li><li class="vice"><b>X</b>drink</li><li class="vice"><b>J</b>joint</li><li><b>T</b>weather</li><li><b>M</b>sound</li><li><b>Q E</b>gears</li><li><b>P</b>pause</li></ul>
+  <ul id="guide-list"><li><b>W</b>gas</li><li><b>S</b>brake</li><li><b>A D</b>steer</li><li><b>SPACE</b>handbrake</li><li><b>SHIFT</b>boost</li><li><b>F</b>high beams</li><li class="vice"><b>Z</b>smoke</li><li class="vice"><b>X</b>drink</li><li class="vice"><b>J</b><span class="jname">cart</span></li><li><b>T</b>weather</li><li><b>M</b>sound</li><li><b>Q E</b>gears</li><li><b>P</b>pause</li></ul>
 </aside>
 <div id="touch">
   <button type="button" id="pause-button" aria-label="Pause">&#10074;&#10074;</button>
@@ -253,7 +275,7 @@ F2.0</span>
 <div id="stall" aria-hidden="true"><b></b></div>
 <b id="count" role="status" hidden></b>
 <canvas id="static" width="320" height="240" aria-hidden="true"></canvas>
-<div id="screen">
+<div id="screen" data-state="main">
   <div class="col">
   <p id="tag">&#9654; PLAY &middot; TAPE 07</p>
   <h1 id="title">DASHCAM<br>RUSH</h1>
@@ -262,50 +284,71 @@ F2.0</span>
     <button type="button" id="desktop">DESKTOP</button>
     <button type="button" id="mobile">MOBILE</button>
   </div>
-  <p id="msg">Snow on the freeway, camera rolling. Pass close to score and charge your boost.</p>
+  <p id="msg">Snow on the freeway, camera rolling.<span class="pts"> Pass close to score and charge your boost.</span></p>
   <dl id="stats" hidden>
-    <dt>SCORE</dt><dd id="s-score"></dd>
+    <dt class="pts">SCORE</dt><dd id="s-score" class="pts"></dd>
     <dt>DISTANCE</dt><dd id="s-dist"></dd>
     <dt>ON TAPE</dt><dd id="s-time"></dd>
-    <dt>BEST</dt><dd id="s-best"></dd>
+    <dt class="pts">BEST</dt><dd id="s-best" class="pts"></dd>
   </dl>
+  </div>
+  <div class="col">
   <div id="style" role="group" aria-label="How do you want to drive?">
-    <button type="button" id="style-dashcam" aria-pressed="true"><b>DASHCAM</b>The camera fights you: glare, blur, glitches. Big points.</button>
-    <button type="button" id="style-driver" aria-pressed="false"><b>DRIVER&#39;S SEAT</b>Clear view, fewer points. Drink for up to &times;2.5 (costs control). Smoke to heal.</button>
+    <button type="button" id="style-dashcam" aria-pressed="true"><b>DASHCAM</b>Glare, blur, glitches. Big points.</button>
+    <button type="button" id="style-driver" aria-pressed="false"><b>DRIVER&#39;S SEAT</b>Clear view. Drink for &times;2.5, smoke to heal.</button>
+    <button type="button" id="style-free" aria-pressed="false"><b>FREE MODE</b>No points or lane timers. Endless drinks and smokes.</button>
   </div>
+  <div id="cam-pick" class="free-only" role="group" aria-label="Camera">
+    <button type="button" id="cam-dashcam">DASHCAM VIEW</button>
+    <button type="button" id="cam-driver">DRIVER&#39;S SEAT VIEW</button>
+    <button type="button" id="cam-pixels">PIXEL LOOK: ON</button>
+  </div>
+  <button type="button" id="j-pick" class="vice">J KEY: CART</button>
   <button id="go"><i></i><span id="go-label">DRIVE</span></button>
+  <button type="button" id="menu-button">MAIN MENU</button>
+  <nav id="tabs" aria-label="Menu">
+    <button type="button" data-panel="career">MISSIONS <b id="stars"></b></button>
+    <button type="button" data-panel="settings">EFFECTS <b id="fx-worth"></b></button>
+    <button type="button" data-panel="modes">MODES</button>
+    <button type="button" data-panel="wheel" class="desk-only">WHEEL</button>
+    <button type="button" data-panel="controls" class="desk-only">CONTROLS</button>
+  </nav>
   </div>
-  <div class="col extra">
-  <section id="career" aria-label="Missions and paint">
-    <p>MISSIONS <b id="stars"></b></p>
+  <div id="panels">
+  <button type="button" id="back">&#9664; BACK</button>
+  <section id="career" aria-label="Missions and paint" hidden>
+    <h2>MISSIONS AND PAINT</h2>
     <ul id="missions"></ul>
     <div id="paints" role="group" aria-label="Hood paint"></div>
   </section>
-  <details id="settings">
-    <summary>VISUAL EFFECTS &middot; SCORE <b id="fx-worth"></b></summary>
+  <section id="settings" aria-label="Visual effects" hidden>
+    <h2>VISUAL EFFECTS</h2>
     <p id="fx-note">More effects make it harder to see, and every point is worth more. Glitches start paying once they start happening.</p>
     <div id="fx"></div>
     <button id="fx-reset" type="button">CALM</button> <button id="fx-chaos" type="button">FULL CHAOS</button>
-  </details>
-  <details id="modes">
-    <summary>GAME MODES</summary>
+  </section>
+  <section id="modes" aria-label="Game modes" hidden>
+    <h2>GAME MODES</h2>
     <div id="mode-list"></div>
-  </details>
-  <details id="wheel">
-    <summary>STEERING WHEEL</summary>
+  </section>
+  <section id="wheel" aria-label="Steering wheel" hidden>
+    <h2>STEERING WHEEL</h2>
     <p id="wheel-status" role="status"></p>
     <p><button id="wheel-setup" type="button">SET UP</button> <button id="wheel-skip" type="button" hidden>SKIP</button></p>
     <label>Steering sensitivity <input id="wheel-sense" type="range" min="1.5" max="6" step="0.5"></label>
     <label>Change gears yourself <input id="wheel-manual" type="checkbox"></label>
-  </details>
+  </section>
+  <section id="controls" aria-label="Controls" hidden>
+    <h2>CONTROLS</h2>
   <div id="keys">
     <span><b>A D</b> steer</span><span><b>W</b> gas</span>
     <span><b>S</b> brake</span><span><b>SPACE</b> handbrake</span>
     <span><b>SHIFT</b> boost</span><span><b>F</b> high beams</span><span><b>T</b> weather</span>
-    <span class="vice"><b>Z</b> smoke</span><span class="vice"><b>X</b> drink</span><span class="vice"><b>J</b> joint</span><span><b>M</b> sound</span><span class="desk-only"><b>Q E</b> gears (manual)</span>
+    <span class="vice"><b>Z</b> smoke</span><span class="vice"><b>X</b> drink</span><span class="vice"><b>J</b> <span class="jname">cart</span> (double tap: cart blinker, Geek Bar trick)</span><span><b>M</b> sound</span><span class="desk-only"><b>Q E</b> gears (manual)</span>
     <span><b>ESC P</b> pause</span>
   </div>
   <p id="hint">Turn and hold Space to throw the rear out, then countersteer to catch it. Arrows steer too.</p>
+  </section>
   </div>
 </div>
 <script type="module" src="game.js"></script>

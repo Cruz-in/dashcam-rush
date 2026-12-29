@@ -141,6 +141,44 @@ assert(s.health === 0.5 && !(s.smoking > 0), 'one hand, one thing');
 tick(s, RULES.highTime);
 assert(!(s.high > 0) && !(s.toking > 0));
 
+// free mode: beers never run out (drunk still tops out), no lane or shoulder timers
+s = game({ vices: true }, { free: true });
+for (let i = 0; i < 8; i++) { tick(s, 0.1, (j) => at(j, 'drink')); assert(s.sipping > 2.8, 'drink ' + i); tick(s, 3.1); }
+assert(s.drunk === RULES.drunkMax && s.bottles === RULES.supply);
+for (let i = 0; i < 600; i++) { s.cars = []; s.x = 7.6; step(s, { steer: 0, gas: true }, 1 / 60); }
+assert(!s.camping && !s.onShoulder && !s.onLine);
+
+// the cart: a tap is a 2-5 s hit, a double tap a 12 s blinker, and enough of them hotbox the car
+s = game({ vices: true }, { cart: true });
+tick(s, 0.1, (i) => at(i, 'joint'));
+assert(s.toking > 1.8 && s.toking <= 5 && !s.hotbox);
+tick(s, 1, (i) => at(i - 40, 'joint')); // too late to be a double tap
+assert(s.toking < 4);
+tick(s, 6);
+tick(s, 0.3, (i) => (i === 0 || i === 12 ? [{ type: 'joint' }] : []));
+assert(s.blinker && s.toking > 11);
+assert(tick(s, 13).includes('HOTBOXED') && s.hotbox > 0.2 && s.exhale > 0);
+const boxed = s.hotbox;
+tick(s, 0.1, (i) => at(i, 'joint'));
+tick(s, 6);
+assert(s.hotbox > boxed);
+tick(s, 200);
+assert(!s.hotbox);
+
+// the Geek Bar's ring: tap with it for a trick, miss it for a plain exhale
+const ring = (tapAt) => {
+  const g = game({ vices: true }, { cart: true, pen: 'bar' });
+  tick(g, 0.3, (i) => (i === 0 || i === 12 ? [{ type: 'joint' }] : []));
+  assert(g.ring && !g.blinker && g.trick === 'plain' && g.toking > 2.5 && g.toking < 4);
+  const at0 = tapAt === null ? null : g.ringAt + tapAt;
+  while (g.hitAge < 5) { runGimmicks(g, at0 !== null && Math.abs(g.hitAge - at0) < 1 / 120 ? [{ type: 'joint' }] : [], 1 / 60, LANES); }
+  assert(!g.ring);
+  return g.trick;
+};
+assert.notEqual(ring(0), 'plain');
+assert.equal(ring(-1), 'plain');
+assert.equal(ring(null), 'plain');
+
 // shifting yourself pays two and a half times
 assert(Math.abs(payOf({ mult: 1, modes: { manual: true } }) - 2.5) < 1e-9);
 

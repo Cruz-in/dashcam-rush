@@ -13,6 +13,9 @@ export const RULES = {
   boardTime: 5, farePay: 3,   // picking up costs 5 s standing still; delivering pays three times the trip
   smokeTime: 6, smokeHeal: 0.25,            // a cigarette gives back a quarter of your health
   drinkPay: 0.5, drunkTime: 30, drunkMax: 3, // each drink: half as many points again, and worse steering
+  cartHit: [2, 5], blinker: 12, doubleTap: 0.35,
+  trickHit: [3, 4], ringLead: 2.2, ringEarly: 0.4, ringSlack: 0.3, // a double tap on the Geek Bar: a 3-4 s rip whose ring lands just before it ends; tap with it for a trick  // a tap draws on the cart for 2-5 s; a second tap makes it a blinker
+  boxFree: 5, boxFull: 25, boxMax: 40, boxAir: 0.25, // seconds of hits before the car clouds up, how many more fill it, and how fast it airs out
   jointTime: 8, highTime: 30,                // a joint is for show: eight seconds in the hand, richer colour for thirty
   supply: 3, restock: 45,                    // three of each; one of each comes back every 45 s, all at a gas station
   darkChance: 0.4, darkPay: 5,   // not every tunnel blacks out, and the ones that do pay five times
@@ -84,7 +87,11 @@ function chase(s, events, dt, bumped, near) {
 
 // two trucks far ahead, a lane apart, drifting together
 function squeeze(s, events, dt, lanes) {
-  if (!s.modes.squeeze) return;
+  if (!s.modes.squeeze) { // switched off mid-squeeze: the trucks go back to being traffic
+    for (const c of s.squeeze?.trucks || []) c.squeeze = null;
+    s.squeeze = null;
+    return;
+  }
   s.squeezeAt ??= RULES.squeezeFirst;
   const run = s.squeeze;
   if (!run) {
@@ -138,7 +145,8 @@ function ice(s, events, dt, flashed, lanes) {
 }
 
 function vices(s, events, dt) {
-  if (!s.modes.vices) { s.smoking = s.drunk = s.sipping = s.toking = s.high = 0; return; }
+  if (!s.modes.vices) { s.smoking = s.drunk = s.sipping = s.toking = s.high = s.fill = s.hotbox = s.exhale = 0; s.ring = false; return; }
+  if (s.free) s.cigs = s.bottles = RULES.supply; // never runs out
   s.cigs ??= RULES.supply;
   s.bottles ??= RULES.supply;
   s.restock = (s.restock ?? RULES.restock) - dt;
@@ -148,31 +156,65 @@ function vices(s, events, dt) {
     s.bottles = Math.min(RULES.supply, s.bottles + 1);
   }
   const busy = s.smoking > 0 || s.sipping > 0 || s.toking > 0; // one hand, one thing at a time
+  if (s.cart && s.toking > 0 && !s.blinker && !s.trick && s.hitAge < RULES.doubleTap && events.some((e) => e.type === 'joint')) { // double tap
+    if (s.pen === 'bar') {
+      const length = between(s, RULES.trickHit); // from the first tap
+      s.toking = length - s.hitAge;
+      s.ringAt = length - RULES.ringEarly;
+      s.ring = true;
+      s.trick = 'plain'; // a plain exhale unless you time it
+      say(events, 'TRICK RIP \u00B7 TIME THE RING');
+    } else {
+      s.toking = RULES.blinker - s.hitAge; // twelve from the first tap
+      s.blinker = true;
+      say(events, 'BLINKER \u00B7 12 SECONDS');
+    }
+  }
   for (const e of events.filter((e) => ['smoke', 'drink', 'joint'].includes(e.type))) {
     if (busy) break;
     if (e.type === 'smoke' && s.cigs > 0) {
       s.cigs--;
       s.smoking = RULES.smokeTime;
-      say(events, `CIGARETTE \u00B7 ${s.cigs} LEFT`);
-    } else if (e.type === 'drink' && s.bottles > 0 && (s.drunk || 0) < RULES.drunkMax) {
+      say(events, s.free ? 'CIGARETTE' : `CIGARETTE \u00B7 ${s.cigs} LEFT`);
+    } else if (e.type === 'drink' && s.bottles > 0 && (s.free || (s.drunk || 0) < RULES.drunkMax)) {
       s.bottles--;
       s.sipping = 3;
-      s.drunk = (s.drunk || 0) + 1;
+      s.drunk = Math.min(RULES.drunkMax, (s.drunk || 0) + 1);
       s.drunkLeft = RULES.drunkTime;
       say(events, `DRINK \u00B7 POINTS +${Math.round(RULES.drinkPay * s.drunk * 100)}%`);
     } else if (e.type === 'joint') {
-      s.toking = RULES.jointTime;
+      s.toking = s.cart ? between(s, RULES.cartHit) : RULES.jointTime;
+      s.hitAge = 0;
+      s.blinker = false;
+      s.ring = false;
+      s.trick = null;
       s.high = RULES.highTime;
-      say(events, 'JOINT');
+      say(events, !s.cart ? 'JOINT' : s.pen === 'bar' ? 'GEEK BAR HIT' : 'CART HIT');
     } else continue;
     break;
+  }
+  // one tap decides it, once the ring has started to close
+  if (s.ring && s.hitAge >= s.ringAt - RULES.ringLead && events.some((e) => e.type === 'joint')) {
+    const hit = Math.abs(s.hitAge - s.ringAt) <= RULES.ringSlack;
+    s.trick = hit ? (s.rng() < 0.5 ? 'ghost' : 'rings') : 'plain';
+    s.ring = false;
+    say(events, !hit ? 'MISSED IT' : s.trick === 'ghost' ? 'PERFECT \u00B7 GHOST' : 'PERFECT \u00B7 O\'S');
   }
   if (s.smoking > 0) {
     s.health = Math.min(1, s.health + (RULES.smokeHeal * Math.min(dt, s.smoking)) / RULES.smokeTime);
     s.smoking -= dt;
   }
   s.sipping = (s.sipping || 0) - dt;
+  const toking = s.toking > 0;
   s.toking = (s.toking || 0) - dt;
+  if (s.toking <= 0) s.ring = false;
+  s.hitAge = (s.hitAge || 0) + dt;
+  // every second of a hit stays in the car until it airs out
+  s.fill = s.toking > 0 ? Math.min(RULES.boxMax, (s.fill || 0) + dt) : Math.max(0, (s.fill || 0) - RULES.boxAir * dt);
+  s.exhale = toking && !(s.toking > 0) ? 2 : Math.max(0, (s.exhale || 0) - dt);
+  s.hotbox = Math.max(0, Math.min(1, (s.fill - RULES.boxFree) / RULES.boxFull));
+  if (s.hotbox > 0.1 && !s.boxed) { s.boxed = true; say(events, 'HOTBOXED'); }
+  else if (!s.hotbox) s.boxed = false;
   s.high = (s.high || 0) - dt;
   if (s.drunk && (s.drunkLeft -= dt) <= 0) {
     s.drunk--;

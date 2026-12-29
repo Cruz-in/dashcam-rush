@@ -178,11 +178,11 @@ export function step(s, input, dt) {
   }
 
   s.shoulder ??= TUNE.shoulderTime;
-  s.onShoulder = Math.abs(s.x) > TUNE.shoulder && !exiting(s);
+  s.onShoulder = !s.free && Math.abs(s.x) > TUNE.shoulder && !exiting(s); // free mode: go where you like
   s.shoulder = s.onShoulder ? Math.max(0, s.shoulder - dt) : Math.min(TUNE.shoulderTime, s.shoulder + TUNE.shoulderBack * dt);
   s.line ??= TUNE.lineTime;
   // only counts while you are overtaking the traffic
-  s.onLine = (s.v > TUNE.trafficSpeed || s.line === 0) && [-3.7, 0, 3.7].some((x) => Math.abs(s.x - x) < TUNE.lineWide);
+  s.onLine = !s.free && (s.v > TUNE.trafficSpeed || s.line === 0) && [-3.7, 0, 3.7].some((x) => Math.abs(s.x - x) < TUNE.lineWide);
   s.line = s.onLine ? Math.max(0, s.line - dt) : Math.min(TUNE.lineTime, s.line + TUNE.lineBack * dt);
   s.camping = (s.onShoulder && s.shoulder === 0) || (s.onLine && s.line === 0);
   if (s.camping) { // it drags you down and chews the car up

@@ -476,6 +476,9 @@ const blur = new ShaderPass({
     }`,
 });
 composer.addPass(blur);
+// where the driver's cabin covers the picture, so it can stay sharp while the road stays chunky
+const cabinMask = new THREE.WebGLRenderTarget(1, 1);
+const white = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, side: THREE.DoubleSide });
 const onGlass = Object.assign(new Pass(), { needsSwap: false });
 onGlass.render = (r, write, read) => {
   const sky = scene.background, clear = r.autoClear;
@@ -486,7 +489,17 @@ onGlass.render = (r, write, read) => {
   r.render(scene, camera);
   r.clearDepth(); // the cabin is solid: it needs a depth of its own, in front of everything
   camera.layers.set(2);
+  camera.layers.enable(3); // the smoke
   r.render(scene, camera);
+  if (grade.uniforms.clean.value) {
+    camera.layers.set(2); // solid things only, or the soft smoke masks as squares
+    cabinMask.setSize(read.width, read.height);
+    r.setRenderTarget(cabinMask);
+    r.clear();
+    scene.overrideMaterial = white;
+    r.render(scene, camera);
+    scene.overrideMaterial = null;
+  }
   camera.layers.set(0);
   scene.background = sky;
   r.autoClear = clear;
@@ -496,10 +509,10 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.72, 0.55, 0.86);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const grade = new ShaderPass({
-  uniforms: { lip: { value: 0.259 }, tDiffuse: { value: null }, cells: { value: new THREE.Vector2(640, 360) }, seed: { value: 0 }, dark: { value: 0 }, beam: { value: 0 }, wet: { value: 0 }, bump: { value: 0 }, gain: { value: new THREE.Vector3(1, 1, 1) }, gop: { value: 0 }, glitch: { value: 0 }, starve: { value: 0 }, tear: { value: new THREE.Vector3() }, skew: { value: 0 }, lamp: { value: 0 }, glareA: { value: new THREE.Vector3() }, glareB: { value: new THREE.Vector3() }, sweep: { value: new THREE.Vector2() }, lens: { value: 1 }, shine: { value: 1 }, clean: { value: 0 } },
+  uniforms: { lip: { value: 0.259 }, tDiffuse: { value: null }, cells: { value: new THREE.Vector2(640, 360) }, seed: { value: 0 }, dark: { value: 0 }, beam: { value: 0 }, wet: { value: 0 }, bump: { value: 0 }, gain: { value: new THREE.Vector3(1, 1, 1) }, gop: { value: 0 }, glitch: { value: 0 }, starve: { value: 0 }, tear: { value: new THREE.Vector3() }, skew: { value: 0 }, lamp: { value: 0 }, glareA: { value: new THREE.Vector3() }, glareB: { value: new THREE.Vector3() }, sweep: { value: new THREE.Vector2() }, lens: { value: 1 }, shine: { value: 1 }, clean: { value: 0 }, crisp: { value: 0 }, cabin: { value: null } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform vec3 glareA, glareB; uniform vec2 sweep; uniform float lip, seed, wet, bump, gop, skew, lamp, glitch, starve, lens, shine, dark, beam, clean; uniform vec3 tear; uniform vec3 gain; uniform vec2 cells; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform vec3 glareA, glareB; uniform vec2 sweep; uniform float lip, seed, wet, bump, gop, skew, lamp, glitch, starve, lens, shine, dark, beam, clean, crisp; uniform vec3 tear; uniform vec3 gain; uniform vec2 cells; uniform sampler2D cabin; varying vec2 vUv;
     const vec3 W = vec3(0.2126, 0.7152, 0.0722);
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     // a lamp caught by the windshield: a bloom, a long smear down the glass, and the wiper's arcs lit up
@@ -547,7 +560,7 @@ const grade = new ShaderPass({
       // screen tear: everything under one line is from a frame that lands sideways
       float torn = step(uv.y, tear.x) * tear.z - step(uv.y, tear.y) * tear.z * 1.7 + step(uv.y, tear.y * 0.55) * tear.z * 1.4;
       uv.x += torn;
-      vec2 size = floor(cells * (1.0 - 0.76 * starve));                  // a bitrate drop throws detail away
+      vec2 size = floor(cells * (starve > 0.0 ? 360.0 / cells.y : 1.0) * (1.0 - 0.76 * starve));                  // a bitrate drop throws detail away
       px = 1.0 / size;
       uv = (floor(uv * size) + 0.5) * px;                              // the sensor's pixels
       vec2 d = uv - 0.5;
@@ -579,7 +592,7 @@ const grade = new ShaderPass({
       vec3 block = texture2D(tDiffuse, (floor(uv * size / 8.0) + 0.5) * 8.0 * px).rgb;
       float dark = 1.0 - smoothstep(0.05, 0.45, dot(c, W));
       float flatness = 1.0 - smoothstep(0.03, 0.12, abs(dot(block - c, W)));    // never square off a light
-      float blocky = min(0.9, 0.12 + 0.25 * dark + 0.05 * gop + 0.6 * glitch + 0.85 * starve);   // worst right after a stutter
+      float blocky = min(0.9, (0.12 + 0.25 * dark + 0.05 * gop) * (1.0 - crisp) + 0.6 * glitch + 0.85 * starve);   // worst right after a stutter
       c = mix(c, clamp(block + (dot(c, W) - dot(block, W)) * 0.6, 0.0, 1.0), blocky * max(flatness, max(glitch, starve)));
       // exposure and white balance, always a moment behind the light; clipped highlights, flat picture
       c = max(c * gain, 0.0) * (1.0 - dot(d, d) * 0.45);
@@ -599,7 +612,7 @@ const grade = new ShaderPass({
       vec2 cell = floor(uv * cells / 2.0) + floor(fract(seed * vec2(0.618, 0.414)) * 97.0);
       c += (hash(cell) - 0.5) * (0.035 + 0.05 * dark);
       c += (vec3(hash(cell + 3.0), hash(cell + 11.0), hash(cell + 19.0)) - 0.5) * 0.025 * dark;
-      float q = mix(48.0, 28.0, dark) * (1.0 - 0.78 * starve);
+      float q = mix(mix(48.0, 28.0, dark), 255.0, starve > 0.0 ? 0.0 : crisp) * (1.0 - 0.78 * starve);
       c = floor(c * q + 0.5) / q;                                      // banding
       c += (hash(vec2(floor(uv.y * cells.y / 2.0), seed)) - 0.5) * 0.018; // tape lines
       // turning the lens filter down fades to the clean picture; tears and bitrate drops still show
@@ -619,6 +632,7 @@ const grade = new ShaderPass({
     }
     // first person: the same chunky pixels, nothing else
     vec3 pixels(vec2 uv){
+      if (crisp > 0.5 || texture2D(cabin, uv).r > 0.5) return texture2D(tDiffuse, uv).rgb;
       vec2 size = floor(cells * 0.75);
       return texture2D(tDiffuse, (floor(uv * size) + 0.5) / size).rgb;
     }
@@ -630,12 +644,18 @@ const grade = new ShaderPass({
     }`,
 });
 composer.addPass(grade);
+grade.uniforms.cabin.value = cabinMask.texture; // set here: the pass copies the uniforms it is given
 // drunk: over everything you see, windshield or lens. amount runs 0 to 3, one for each drink
 const booze = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, amount: { value: 0 }, time: { value: 0 }, high: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, amount: { value: 0 }, time: { value: 0 }, high: { value: 0 }, haze: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float amount, time, high; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float amount, time, high, haze; varying vec2 vUv;
+    float grain(vec2 p){
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      vec4 h = fract(sin(vec4(0.0, 1.0, 57.0, 58.0) + dot(i, vec2(1.0, 57.0))) * 43758.5453);
+      return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+    }
     vec3 soft(vec2 uv, float r){
       return (texture2D(tDiffuse, uv + vec2(r, r)).rgb + texture2D(tDiffuse, uv + vec2(-r, r)).rgb
         + texture2D(tDiffuse, uv + vec2(r, -r)).rgb + texture2D(tDiffuse, uv - vec2(r, r)).rgb) * 0.25;
@@ -651,12 +671,19 @@ const booze = new ShaderPass({
       float lids = max(0.0, sin(time * 0.55) - 0.75) * 4.0 * clamp(amount - 1.5, 0.0, 1.0);    // heavy eyelids, when far gone
       float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));                                       // the joint: richer colour, nothing else
       c = mix(c, (mix(vec3(grey), c, 1.9) - 0.5) * 1.08 + 0.5, high);
+      if (haze > 0.0) { // hotboxed: slow clouds rolling through the cabin, thicker low down
+        float cloud = 0.65 * grain(vUv * vec2(4.0, 3.0) + vec2(time * 0.12, -time * 0.07)) + 0.35 * grain(vUv * 9.0 - vec2(time * 0.2, time * 0.11));
+        c = mix(c, vec3(0.66, 0.68, 0.72), min(1.0, haze) * (0.25 + 0.75 * cloud) * (0.9 - 0.25 * vUv.y));
+      }
       gl_FragColor = vec4(c * (1.0 - 0.85 * lids), 1.0);
     }`,
 });
 booze.enabled = false;
 composer.addPass(booze);
 let quality = 0; // turned up by adapt() when the machine cannot keep up
+// free mode may drop the chunky pixels, on either camera
+let pixelLook = platform.get('dashcam-pixels') !== 'off';
+const crisp = () => !pixelLook && document.body.classList.contains('free');
 function resize() {
   // (a phone keeps a strip either side of the picture for the thumbs)
   const room = document.body.classList.contains('touch') ? innerWidth - 2 * Math.round(Math.min(160, innerWidth * 0.2)) : innerWidth;
@@ -664,10 +691,13 @@ function resize() {
   renderer.setSize(width, innerHeight);
   renderer.domElement.style.left = `${bar}px`;
   document.documentElement.style.setProperty('--bar', `${bar}px`);
-  composer.setPixelRatio(quality > 1 ? 0.55 : quality ? 0.65 : 0.75);
+  composer.setPixelRatio(quality > 1 ? 0.55 : quality ? 0.65 : crisp() || grade.uniforms.clean.value ? Math.min(devicePixelRatio, 1.1) : 0.75);
   composer.setSize(width, innerHeight);
   camera.aspect = width / innerHeight;
   camera.updateProjectionMatrix();
+  const rows = crisp() ? Math.round(innerHeight * Math.min(devicePixelRatio, 1.1)) : 360; // the sensor's pixel rows
+  grade.uniforms.cells.value.set(Math.round(rows * camera.aspect), rows);
+  grade.uniforms.crisp.value = crisp() ? 1 : 0;
   lastTick = -1;
   stallEnd = 0;
 }
@@ -687,7 +717,8 @@ const held = new Set();
 let touchScreen = false; // the player says which, on the first screen
 const $ = (id) => document.getElementById(id);
 addEventListener('keydown', (e) => {
-  if (e.target.closest?.('#settings, #modes, #paints, #device, #wheel, #style') && /^(Space|Enter|Arrow|Home|End|Page)/.test(e.code)) return; // arrows and space work the sliders and switches there
+  if (e.code === 'Escape' && $('screen').dataset.panel) { openPanel(''); return; }
+  if (e.target.closest?.('#screen :is(button, input), #device') && /^(Space|Enter|Arrow|Home|End|Page)/.test(e.code)) return; // arrows and space work the menu's own controls
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   held.add(e.code);
   if (e.repeat) return;
@@ -703,7 +734,7 @@ addEventListener('keydown', (e) => {
   if (running && !paused && !e.repeat && e.code === 'KeyQ') paddleGear = Math.max(1, paddleGear - 1);
   if (running && (e.code === 'Escape' || e.code === 'KeyP')) paused && !countUntil ? resume() : pause();
   if (paused && e.code === 'Enter') resume();
-  if (!running && !$('screen').hidden && !document.body.classList.contains('choosing') && (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyR')) start();
+  if (!running && !$('screen').hidden && !$('screen').dataset.panel && !document.body.classList.contains('choosing') && (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyR')) start();
 });
 addEventListener('keyup', (e) => held.delete(e.code));
 // the key list at the side: shown until you hide it, and remembered
@@ -787,7 +818,7 @@ function pollWheel(now) {
   if (!pedals || !before) return;
   if (pedals.pause && !before.pause) {
     if (running) paused && !countUntil ? resume() : pause();
-    else if (!$('screen').hidden && !document.body.classList.contains('choosing')) start();
+    else if (!$('screen').hidden && !$('screen').dataset.panel && !document.body.classList.contains('choosing')) start();
   }
   if (pedals.up && !before.up) paddleGear = Math.min(6, paddleGear + 1);
   if (pedals.down && !before.down) paddleGear = Math.max(1, paddleGear - 1);
@@ -836,10 +867,11 @@ try {
 // shake, glare, speed blur and the wide view stay: your own eyes get those too
 const NO_CAMERA = { lens: 0, stutter: false, tear: false, bitrate: false, static: false, overlay: false };
 const cam = {}; // what is really in force
+let inHand = null; // the vape or joint in your fist, set with the game modes
 const look = () => Object.assign(cam, fx, fx.driver && NO_CAMERA);
 // only what can actually be seen pays: no snow in clear weather, and a glitch once it has first happened
 const seen = { stutter: true, tear: true, bitrate: true };
-const MODES = { heat: ['Heat meter', true], dropoff: ['Pick-up & drop-off', false], ice: ['Black ice', false], manual: ['Manual gears (Q down, E up)', false], vices: ["Smokes and drinks (driver's seat)", true] };
+const MODES = { heat: ['Heat meter', true], dropoff: ['Pick-up & drop-off', false], ice: ['Black ice', false], manual: ['Manual gears (Q down, E up)', false], vices: ["Smokes and drinks (driver's seat, free)", true], chase: ['Cop chase', true], squeeze: ['Truck squeeze', true] };
 const modes = Object.fromEntries(Object.entries(MODES).map(([key, [, on]]) => [key, on]));
 try { Object.assign(modes, JSON.parse(platform.get('dashcam-modes')) || {}); } catch { /* garbled */ }
 const worn = () => ({
@@ -860,7 +892,7 @@ function applyFx() {
   glass.show(fx.glass, !cam.driver);
   grade.uniforms.clean.value = cam.driver ? 1 : 0;
   camera.position.x = cam.driver ? -0.34 : 0; // the driver's seat; set here too, for switching while paused
-  if (cam.driver) cockpit.update();
+  if (cam.driver) cockpit.update({ hold: inHand });
   showWorth();
   document.body.classList.toggle('overlay', cam.overlay);
   bloom.strength = 0.72 * fx.glow;
@@ -923,6 +955,8 @@ function callOut({ points, razor, combo }) {
 }
 const keep = () => platform.set('dashcam-career', JSON.stringify(career));
 let toastAt = -1e4;
+// free mode has no points, so what the game says leaves them out
+const plain = (text) => (game.free ? text.replace(/ \u00B7 POINTS \+\d+%| \u00B7 \u00D7\d+| \u00D7\d+$| \+\d+%|\n\+[\d,]+| \u00B7 WORTH \d+|\nA QUARTER OF YOUR SCORE IS GONE/gm, '') : text);
 function toast(text, seconds = 3) {
   const now = performance.now(); // two raised in the same moment are both shown
   $('toast').textContent = now - toastAt < 100 ? `${$('toast').textContent}\n${text}` : text;
@@ -972,6 +1006,8 @@ const meshes = new Map(); // traffic car -> { mesh, key }
 let best = 0;
 best = Number(platform.get('gapshot-best')) || 0;
 function start() {
+  openPanel('');
+  cockpit.reset();
   eventUntil = 0;
   // the recorder's hiccups count from the start of the run, not from when the page opened
   const began = performance.now();
@@ -990,7 +1026,7 @@ function start() {
   run = newRun();
   paddleGear = 1;
   platform.playing(true);
-  toast(touchScreen ? 'ARROWS STEER \u00B7 THE GAS IS ON\nPASS CLOSE TO SCORE' : 'W GAS \u00B7 A D STEER \u00B7 F FLASH \u00B7 P PAUSE\nPASS CLOSE TO SCORE', 5);
+  toast((touchScreen ? 'ARROWS STEER \u00B7 THE GAS IS ON' : 'W GAS \u00B7 A D STEER \u00B7 F FLASH \u00B7 P PAUSE') + (free ? '' : '\nPASS CLOSE TO SCORE'), 5);
   running = true;
   $('screen').hidden = true;
   $('go').blur();
@@ -1009,6 +1045,58 @@ function showStats(record) {
   $('s-best').classList.toggle('record', record);
   $('stats').hidden = false;
 }
+
+// ---------- menus ----------
+// three of them: main (everything that can be changed), pause and wreck (nothing that can)
+function showMenu(state) {
+  openPanel('');
+  $('screen').dataset.state = state;
+  $('menu-button').textContent = state === 'pause' ? 'END RUN' : 'MAIN MENU';
+}
+// one panel at a time, over the menu; '' goes back to it
+function openPanel(name) {
+  if (name !== 'wheel' && setup) { setup = null; showRig(); } // leaving the wheel panel ends its setup, or it would learn from your driving
+  const was = $('screen').dataset.panel;
+  for (const panel of $('panels').querySelectorAll('section')) panel.hidden = panel.id !== name;
+  if (name) $('screen').dataset.panel = name;
+  else delete $('screen').dataset.panel;
+  if (name) $('back').focus();
+  else if (was) $('tabs').querySelector(`[data-panel="${was}"]`)?.focus();
+}
+for (const tab of document.querySelectorAll('#tabs button')) tab.addEventListener('click', () => openPanel(tab.dataset.panel));
+$('back').addEventListener('click', () => openPanel(''));
+function mainMenu() {
+  cockpit.reset();
+  if (running) { // ending from pause: keep the best score, drop the run
+    if (!game.free && game.score > best) {
+      best = game.score;
+      platform.set('gapshot-best', String(Math.floor(best)));
+    }
+    running = paused = false;
+    countUntil = 0;
+    sound.hide(false);
+  }
+  for (const { mesh } of meshes.values()) scene.remove(mesh);
+  meshes.clear();
+  game = createGame();
+  applyModes();
+  seen.stutter = seen.tear = seen.bitrate = true;
+  showWorth();
+  run = newRun(); // missions count within one run
+  showCareer();
+  $('stats').hidden = true;
+  $('tag').textContent = '\u25B6 PLAY \u00B7 TAPE 07';
+  $('title').innerHTML = 'DASHCAM<br>RUSH';
+  $('msg').innerHTML = 'Snow on the freeway, camera rolling.<span class="pts"> Pass close to score and charge your boost.</span>';
+  $('go-label').textContent = 'DRIVE';
+  showMenu('main');
+}
+$('menu-button').addEventListener('click', () => {
+  // ending a run cannot be undone, so it takes two presses
+  if (running && $('menu-button').textContent === 'END RUN') $('menu-button').textContent = 'PRESS AGAIN TO END'; // keeps focus, for a second Enter
+  else { mainMenu(); $('menu-button').blur(); }
+});
+$('menu-button').addEventListener('keydown', (e) => { if (e.repeat) e.preventDefault(); }); // a held Enter is not a second press
 
 // ---------- pause ----------
 // paused covers both the menu and the countdown back in; countUntil is 0 while the menu is up
@@ -1029,8 +1117,8 @@ function pause() {
   $('title').textContent = 'PAUSED';
   $('msg').textContent = touchScreen ? 'Tape stopped. Tap RESUME to carry on.' : 'Tape stopped. Press Esc or P to carry on.';
   $('go-label').textContent = 'RESUME';
-  $('style').hidden = true;
-  showStats(game.score > best);
+  showMenu('pause');
+  showStats(!game.free && game.score > best);
   showCareer();
   platform.playing(false);
   $('count').hidden = true;
@@ -1043,6 +1131,7 @@ function pause() {
 }
 function resume() {
   if (!paused || countUntil) return;
+  openPanel('');
   countUntil = performance.now() + 3000;
   $('count').textContent = '';
   $('count').hidden = false;
@@ -1071,7 +1160,7 @@ function end() {
   running = false;
   shake = 1;
   sound.wreck();
-  const record = game.score > best;
+  const record = !game.free && game.score > best;
   if (record) {
     best = game.score;
     platform.set('gapshot-best', String(Math.floor(best)));
@@ -1082,8 +1171,8 @@ function end() {
   $('msg').textContent = record ? 'New best run on this tape.' : 'The recording ends here.';
   showStats(record);
   showCareer();
-  $('go-label').textContent = 'RECORD AGAIN';
-  $('style').hidden = false; // hidden by a pause; the next run can be either
+  $('go-label').textContent = 'DRIVE AGAIN';
+  showMenu('wreck');
   setTimeout(() => { if (!running) $('screen').hidden = false; }, 700);
 }
 
@@ -1133,39 +1222,75 @@ function draw() {
 }
 
 // ---------- game modes ----------
-// the chase and the truck squeeze are always on
+// the chase and the truck squeeze are always on, unless it is free mode
+let free = platform.get('dashcam-free') === 'on';
+const J_NAMES = { cart: 'cart', bar: 'geek bar', joint: 'joint' };
+let jay = J_NAMES[platform.get('dashcam-j')] ? platform.get('dashcam-j') : 'cart'; // what J lights up; changeable from pause too
+$('j-pick').addEventListener('click', (e) => {
+  e.currentTarget.blur();
+  jay = { cart: 'bar', bar: 'joint', joint: 'cart' }[jay];
+  platform.set('dashcam-j', jay);
+  applyModes();
+  applyFx(); // shows the swap at once, paused or not
+});
 const applyModes = () => {
-  game.modes = { chase: true, squeeze: true, ...modes, vices: modes.vices && fx.driver };
+  game.free = free;
+  game.cart = jay !== 'joint'; // both vapes hit the same way
+  game.pen = jay;
+  for (const el of document.querySelectorAll('.jname')) el.textContent = J_NAMES[jay];
+  $('joint-button').textContent = jay === 'bar' ? 'BAR' : jay.toUpperCase();
+  $('j-pick').textContent = `J KEY: ${J_NAMES[jay].toUpperCase()}`;
+  game.modes = { ...modes, chase: !free || modes.chase, squeeze: !free || modes.squeeze, vices: modes.vices && (fx.driver || free) };
   $('smoke-button').hidden = $('drink-button').hidden = $('joint-button').hidden = !game.modes.vices;
+  inHand = game.modes.vices ? jay : null;
 };
 $('mode-list').replaceChildren(...Object.entries(MODES).map(([key, [label]]) => {
   const row = document.createElement('label'), input = document.createElement('input');
   input.type = 'checkbox';
   input.checked = !!modes[key];
-  input.addEventListener('input', () => { modes[key] = input.checked; platform.set('dashcam-modes', JSON.stringify(modes)); applyModes(); showWorth(); });
+  input.addEventListener('input', () => { modes[key] = input.checked; if (key === 'manual' && running) paddleGear = game.car.gear + 1; platform.set('dashcam-modes', JSON.stringify(modes)); applyModes(); showWorth(); });
   const name = document.createElement('span'), pay = document.createElement('em');
   name.textContent = label;
   pay.textContent = MODE_BONUS[key] ? ` +${Math.round(MODE_BONUS[key] * 100)}%` : '';
   name.append(pay);
   row.append(name, input);
   if (key === 'manual') row.className = 'desk-only';
+  if (key === 'chase' || key === 'squeeze') row.className = 'free-only'; // always on in the scored styles
   return row;
 }));
 applyModes();
 
-// picked before a run and locked until it ends, so nobody swaps views halfway
-function setStyle(driver) {
-  if (running) return;
+// picked before a run and locked until it ends, so nobody swaps views halfway. Free mode may, from pause
+function setStyle(driver, wantFree = free) {
+  if (running && !free) return;
+  if (running) wantFree = true; // a run stays what it started as
   fx.driver = driver;
+  free = wantFree;
   platform.set('dashcam-fx2', JSON.stringify(fx));
+  platform.set('dashcam-free', free ? 'on' : 'off');
   document.body.classList.toggle('driver', driver);
-  for (const [id, on] of [['style-dashcam', !driver], ['style-driver', driver]]) $(id).setAttribute('aria-pressed', on);
-  $('fx-note').textContent = driver ? 'In the driver\u2019s seat these change the look only. Drinks are what pay here.' : 'More effects make it harder to see, and every point is worth more. Glitches start paying once they start happening.';
+  document.body.classList.toggle('free', free);
+  for (const [id, on] of [['style-dashcam', !free && !driver], ['style-driver', !free && driver], ['style-free', free], ['cam-dashcam', !driver], ['cam-driver', driver]]) $(id).setAttribute('aria-pressed', on);
+  $('fx-note').textContent = free ? 'Set the picture however you like it.' : driver ? 'In the driver\u2019s seat these change the look only. Drinks are what pay here.' : 'More effects make it harder to see, and every point is worth more. Glitches start paying once they start happening.';
   applyModes();
   showFx();
   applyFx();
+  showPixels();
 }
-for (const [id, driver] of [['style-dashcam', false], ['style-driver', true]]) $(id).addEventListener('click', (e) => { e.currentTarget.blur(); setStyle(driver); });
+function showPixels() {
+  $('cam-pixels').textContent = `PIXEL LOOK: ${pixelLook ? 'ON' : 'OFF'}`;
+  $('cam-pixels').setAttribute('aria-pressed', pixelLook);
+  resize(); // redraws, so it shows while paused too
+}
+$('cam-pixels').addEventListener('click', (e) => {
+  e.currentTarget.blur();
+  pixelLook = !pixelLook;
+  platform.set('dashcam-pixels', pixelLook ? 'on' : 'off');
+  showPixels();
+});
+for (const [id, driver, wantFree] of [['style-dashcam', false, false], ['style-driver', true, false], ['style-free', undefined, true], ['cam-dashcam', false], ['cam-driver', true]]) {
+  $(id).addEventListener('click', (e) => { e.currentTarget.blur(); setStyle(driver ?? fx.driver, wantFree); });
+}
 setStyle(fx.driver);
 
 // patches of black ice on the road, seen only in the high beams
@@ -1192,10 +1317,10 @@ function showGimmicks(now, dt) {
   const failed = lightsDie && darkFor > 1.2;
   const out = failed && !(cam.stutter && darkFor < 1.8 && Math.floor(darkFor * 14) % 2);
   game.dark = failed;
-  if (failed && darkFor - dt <= 1.2) toast(`LIGHTS OUT \u00B7 \u00D7${RULES.darkPay}\n${touchScreen ? 'FLASH' : 'F'} TO SEE`, 2);
+  if (failed && darkFor - dt <= 1.2) toast(plain(`LIGHTS OUT \u00B7 \u00D7${RULES.darkPay}\n${touchScreen ? 'FLASH' : 'F'} TO SEE`), 2);
   grade.uniforms.dark.value = out ? 1 : 0;
   grade.uniforms.beam.value = Math.max(0, 1 - (now - flashAt) / 700);
-  const lines = running ? status(game).split('\n').slice(0, 3).join('\n') : '';
+  const lines = running ? plain(status(game).split('\n').slice(0, 3).join('\n')) : '';
   if (running) { // heat pays too, so show the real rate
     const rate = `\u00D7${payOf(game).toFixed(2)}`;
     if ($('mult').textContent !== rate) $('mult').textContent = rate;
@@ -1209,6 +1334,35 @@ const sparks = createSparks(scene);
 let beamUntil = 0;
 // sparks come off the side of your car that is touching
 const spray = (side, z, count) => sparks.burst(game.x + side * 0.95, 0.75, Math.max(-3.2, Math.min(-1.4, z)), game.v, count);
+
+// the police behind you: out of the windshield's sight, but there in both mirrors
+let cruiser = null;
+const beacons = [0xff1020, 0x1840ff].map((color) => {
+  const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(6) });
+  m.userData.lamp = true; // still flashing when a tunnel blacks out
+  return new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.18, 0.3), m);
+});
+function syncPolice(now) {
+  const cop = running && game.cop;
+  if (cop && !cruiser) {
+    cruiser = makeTraffic('sedan', coat(0xf2f4f8));
+    beacons.forEach((b, i) => { b.position.set(i ? 0.32 : -0.32, 1.62, 0.2); cruiser.add(b); });
+    cruiser.position.x = game.x;
+    scene.add(cruiser);
+  }
+  if (!cruiser) return;
+  if (cop && !cruiser.visible) cruiser.position.x = game.x - 0.6; // a new chase starts behind you
+  // traffic you have passed gives way to it, so nothing drives through it in the mirrors
+  for (const [c, { mesh }] of meshes) mesh.visible = !(cop && Math.abs(c.x - cruiser.position.x) < 1.9 && Math.abs(c.z - cruiser.position.z) < 4.6);
+  cruiser.visible = !!cop;
+  if (!cop) return;
+  // closer than the real gap, so it still reads in a small mirror: 6 m when it has you, 80 m as you lose it
+  cruiser.position.z = 6 + Math.max(0, cop.gap) * 0.25;
+  cruiser.position.x += (game.x - 0.6 - cruiser.position.x) * 0.03;
+  const red = Math.floor(now / 160) % 2 === 0;
+  beacons[0].visible = red;
+  beacons[1].visible = !red;
+}
 
 function syncTraffic() {
   for (const c of game.cars) {
@@ -1279,8 +1433,8 @@ renderer.setAnimationLoop((now) => {
     game.mult = basePay();
     const input = readInput(), steps = Math.max(1, Math.ceil(dt * 60 - 0.05));
     for (let i = 0; i < steps && running; i++) for (const event of step(game, input, dt / steps)) {
-      if (event.type === 'near') { run.near++; run.combo = Math.max(run.combo, game.combo); callOut(event); }
-      sound.event(event);
+      if (event.type === 'near' && !game.free) { run.near++; run.combo = Math.max(run.combo, game.combo); callOut(event); }
+      if (!(game.free && event.type === 'near')) sound.event(event);
       if (event.type === 'crash') end();
       if (event.type === 'bump') { // harder hits shake and thud more
         shake = Math.max(shake, 0.2 + event.damage * 1.6);
@@ -1292,14 +1446,14 @@ renderer.setAnimationLoop((now) => {
       if (event.type === 'scrape') { shake = Math.max(shake, 0.25); spray(event.side, -2, 3); }
       if (event.type === 'rub') { shake = Math.max(shake, 0.15); spray(event.side, event.z, 5); }
       if (event.type === 'flash') { beamUntil = now + 140; flashAt = now; }
-      if (event.type === 'toast') toast(event.text, 2.5);
+      if (event.type === 'toast') toast(plain(event.text), 2.5);
       if (event.type === 'prize') sound.beep();
       if (event.type === 'brakecheck') toast('BRAKE CHECK!', 1.5);
     }
   }
 
   const speed = running ? game.v : 0;
-  if (running) score();
+  if (running && !game.free) score();
   sparks.update(dt);
   showGimmicks(now, dt);
   $('beam').classList.toggle('on', now < beamUntil);
@@ -1347,7 +1501,9 @@ renderer.setAnimationLoop((now) => {
   booze.uniforms.time.value = now / 1000;
   const high = booze.uniforms.high;
   high.value = running ? high.value + (Number(game.high > 0) - high.value) * Math.min(1, 0.8 * dt) : 0;
-  booze.enabled = drunk.value > 0.02 || high.value > 0.01;
+  const haze = booze.uniforms.haze;
+  haze.value = running ? haze.value + ((game.hotbox || 0) * 0.95 + (game.exhale || 0) * 0.15 - haze.value) * Math.min(1, 1.5 * dt) : 0;
+  booze.enabled = drunk.value > 0.02 || high.value > 0.01 || haze.value > 0.01;
   gap.value.set(stop ? stop.side : 0, stop ? stop.z - BAY.half - BAY.taper : 0, stop ? stop.z + BAY.half + BAY.taper : 0);
   if (running && bridge < 0 && bridge > -9e3 && scenery.bridgeZ >= 0 && !scenery.covers(0)) sound.whoosh(0, speed / 45);
   // over a joint: front wheels, then rear
@@ -1368,6 +1524,7 @@ renderer.setAnimationLoop((now) => {
   sky.intensity += ((covered ? 2 : 1.1) - sky.intensity) * Math.min(1, 5 * dt);
 
   syncTraffic();
+  syncPolice(now);
   const c = game.car;
   beam.position.x = game.x;
   tires(dt, scroll);
@@ -1389,11 +1546,16 @@ renderer.setAnimationLoop((now) => {
   blur.uniforms.amount.value = 0.25 * flying * cam.blur;
   camera.fov += (76 + 28 * flying * cam.wide - camera.fov) * Math.min(1, 3 * dt);
   camera.updateProjectionMatrix();
-  cockpit.update({ hands: game.car.hands, speed: speed * 3.6, rpm: game.car.rpm, boost: game.boost, smoking: running ? game.smoking : 0, toking: running ? game.toking : 0, sipping: running ? game.sipping : 0, now, dt });
+  cockpit.update({ hands: game.car.hands, speed: speed * 3.6, rpm: game.car.rpm, boost: game.boost, smoking: running ? game.smoking : 0, toking: running ? game.toking : 0, sipping: running ? game.sipping : 0, hold: game.modes.vices ? jay : null, secs: game.hitAge || 0, blinker: !!game.blinker && running, trick: game.trick, now, dt });
+  const ringing = !!game.ring && running;
+  $('ring').hidden = !ringing;
+  if (ringing) { // waits wide, then closes onto the gold ring
+    const left = (game.ringAt - game.hitAge) / RULES.ringLead;
+    $('ring-move').setAttribute('r', String(65 + 50 * Math.min(1, left)));
+  }
   // where the far edge of the hood now falls in the picture
   grade.uniforms.lip.value = (1 - 0.377 / Math.tan((camera.fov * Math.PI) / 360)) / 2;
   blur.uniforms.lip.value = grade.uniforms.lip.value;
-  grade.uniforms.cells.value.set(Math.round(360 * camera.aspect), 360);
   grade.uniforms.wet.value = wet && !covered && fx.glass ? 1 : 0;
   grade.uniforms.bump.value = shake * cam.shake;
   const tick = Math.floor(now * 0.03); // the recorder takes 30 pictures a second
