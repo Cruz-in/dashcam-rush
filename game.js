@@ -683,7 +683,8 @@ composer.addPass(booze);
 let quality = 0; // turned up by adapt() when the machine cannot keep up
 // free mode may drop the chunky pixels, on either camera
 let pixelLook = platform.get('dashcam-pixels') !== 'off';
-const crisp = () => !pixelLook && document.body.classList.contains('free');
+// only the dashcam records in pixels: your own eyes don't. Free mode can switch them off there too
+const crisp = () => !!grade.uniforms.clean.value || (!pixelLook && document.body.classList.contains('free'));
 function resize() {
   // (a phone keeps a strip either side of the picture for the thumbs)
   const room = document.body.classList.contains('touch') ? innerWidth - 2 * Math.round(Math.min(160, innerWidth * 0.2)) : innerWidth;

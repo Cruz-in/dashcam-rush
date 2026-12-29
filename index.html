@@ -47,6 +47,7 @@
   #ring { position: absolute; left: 81%; top: 81%; transform: translate(-50%, -50%); text-align: center; color: #ffe066; pointer-events: none; opacity: .7; white-space: nowrap; font-size: .8em; } /* low and to the side: the road stays clear */
   #ring svg { display: block; width: clamp(76px, 15vh, 128px); margin: 0 auto; filter: drop-shadow(0 0 3px #000); }
   body.playing:not(.touch):is(.driver, .free) #guide { top: 13%; } /* the driver's view has no side bar, so keep off the speed */
+  body.driver #cam-pixels { display: none !important; } /* the driver's view is always sharp */
   #warn.bad { color: #ff3b30; animation: blink 1s steps(1) infinite; }
   #timecode { right: 8%; bottom: 9%; }
   /* a frozen picture must read as the camera choking, not the computer: something keeps moving */
