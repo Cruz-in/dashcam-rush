@@ -42,6 +42,14 @@ function shiftGears(c, gas, settled, dt) {
   c.shift = SHIFT_TIME;
 }
 
+// a stick shift: want is 1 to 6, or 0 for neutral, and the car does exactly that
+function manualGears(c, want, dt) {
+  c.shift = Math.max(0, c.shift - dt);
+  if (want && want - 1 !== c.gear) { c.gear = want - 1; c.shift = SHIFT_TIME; }
+  c.neutral = !want;
+  c.rpm = want ? Math.max(900, Math.min(REDLINE, (c.vf / GEARS[c.gear]) * REDLINE)) : 900 + c.throttle * 6100;
+}
+
 export function createCar(speed) {
   return {
     vf: speed, vx: 0, yaw: 0, yawV: 0, delta: 0, throttle: 0, brake: 0,
@@ -59,17 +67,28 @@ const clamp = (value, most) => Math.max(-most, Math.min(most, value));
 // input: { steer: -1..1, gas, brake, boost, handbrake }, limit = speed the engine stops pushing at
 export function drive(c, input, dt, limit, cruise) {
   input = { ...input, steer: input.steer || 0 }; // hands off the wheel, not a NaN
-  c.throttle = approach(c.throttle, input.gas || input.boost ? 1 : 0, 4 * dt);
-  c.brake = approach(c.brake, input.brake ? 1 : 0, 4 * dt);
+  // keys are all or nothing; pedals send how far they are pressed (0 to 1)
+  const foot = input.boost ? 1 : Number(input.gas || 0), stamp = Number(input.brake || 0);
+  c.throttle = approach(c.throttle, foot, 4 * dt);
+  c.brake = approach(c.brake, stamp, 4 * dt);
 
-  const target = input.brake ? 0 : input.gas || input.boost ? limit : cruise;
+  let target = input.brake ? 0 : input.gas || input.boost ? limit : cruise;
   const before = c.vf;
   const gas = !input.brake && !!(input.gas || input.boost);
-  shiftGears(c, gas, !input.brake && c.vf <= cruise + 0.5, dt);
-  const slowing = input.brake ? CAR.braking : CAR.coast + c.vf * c.vf * 0.0006;
+  const manual = input.gear !== undefined;
+  if (manual) manualGears(c, input.gear, dt);
+  else { c.neutral = false; shiftGears(c, gas, !input.brake && c.vf <= cruise + 0.5, dt); }
+  // a light brake never slows less than lifting off does
+  let slowing = Math.max(input.brake ? CAR.braking * stamp : 0, CAR.coast + c.vf * c.vf * 0.0006);
+  // too fast for the gear you just grabbed: the engine drags you down to it
+  const overRev = manual && !c.neutral && c.vf > GEARS[c.gear] + 0.1;
+  if (overRev) { target = Math.min(target, GEARS[c.gear]); slowing = Math.max(slowing, 8); }
+  if (manual && c.neutral && !input.brake) target = 0; // out of gear it just rolls down
   // the faster you are, the harder the next km/h is to win
   const air = Math.max(0, Math.min(1, (c.vf - CAR.airFrom) / (limit - CAR.airFrom)));
-  const pull = c.shift ? 0 : PULL[c.gear] * CAR.punch * (input.boost ? 1.7 : 1) * (1 - CAR.air * air);
+  // by hand: nothing in neutral or on the limiter, and a high gear at low revs labours
+  const hand = !manual ? 1 : c.neutral || c.vf >= GEARS[c.gear] ? 0 : Math.max(0.35, Math.min(1, c.rpm / 3500));
+  const pull = c.shift ? 0 : hand * (gas && c.vf >= cruise ? foot : 1) * PULL[c.gear] * CAR.punch * (input.boost ? 1.7 : 1) * (1 - CAR.air * air);
   c.vf = approach(c.vf, target, (target < c.vf ? slowing : pull) * dt);
   const ax = (c.vf - before) / dt;
 
@@ -78,6 +97,8 @@ export function drive(c, input, dt, limit, cruise) {
   const k = input.steer ? (counter ? CAR.wheel * 1.8 : CAR.wheel / (1 + c.vf / (c.spin || input.handbrake ? 150 : 115))) : CAR.wheel * 0.8;
   c.handsV += (k * (input.steer - c.hands) - 2 * Math.sqrt(k) * c.handsV) * dt;
   c.hands = clamp(c.hands + c.handsV * dt, 1.08);
+  // a real wheel already has weight: the car goes where it is pointed
+  if (input.wheel) { c.hands = ease(c.hands, input.steer, 25, dt); c.handsV = 0; }
 
   // only the handbrake breaks the rear loose
   const fast = c.vf > (c.spin && !input.brake ? 7 : 9); // the gap stops it flickering

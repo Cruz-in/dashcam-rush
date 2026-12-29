@@ -43,4 +43,6 @@ Only the handbrake breaks the rear loose; countersteer to catch it. Hitting a ca
 
 Missions earn stars and stars unlock hood paint (`career.js`, check with `node career.test.mjs`). On CrazyGames or localhost `platform.js` loads their SDK; anywhere else it does nothing.
 
+A Logitech G920 (or another wheel) works too: open STEERING WHEEL on the menu and press SET UP (`wheel.js`, check with `node wheel.test.mjs`).
+
 Ideas for next: more player cars, police chase, day and rain toggles, two-player ghost race, leaderboard.

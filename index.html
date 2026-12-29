@@ -155,6 +155,14 @@
   #device p { width: 100%; opacity: 1; }
   #rotate { display: none; position: fixed; inset: 0; z-index: 9; place-content: center; text-align: center; padding: 20px; background: #05070d; font: 700 20px 'OCR A Extended', Consolas, monospace; }
   @media (orientation: portrait) { body.touch #rotate { display: grid; } }
+  #wheel { width: min(100%, 36em); }
+  body.touch #wheel { display: none; }
+  #wheel summary { cursor: pointer; padding: .3em; }
+  #wheel summary:hover, #wheel summary:focus-visible { color: #ffcf4a; }
+  #wheel p { opacity: 1; padding: .3em 0; font-size: max(11px, .85em); }
+  #wheel button { font-size: .9em; border-width: 2px; padding: .3em 1.2em; }
+  #wheel label { display: flex; justify-content: center; align-items: center; gap: 1em; padding: .25em 0; font-size: max(11px, .85em); cursor: pointer; }
+  #wheel input { accent-color: #ffcf4a; }
   @media (prefers-reduced-motion: reduce) { h1, .dead #tag, #bonus { animation: none; } }
 </style>
 <script type="importmap">
@@ -223,6 +231,13 @@ F2.0</span>
     <p id="fx-note">More effects make it harder to see, and every point is worth more. Glitches start paying once they start happening.</p>
     <div id="fx"></div>
     <button id="fx-reset" type="button">RESET</button>
+  </details>
+  <details id="wheel">
+    <summary>STEERING WHEEL</summary>
+    <p id="wheel-status" role="status"></p>
+    <p><button id="wheel-setup" type="button">SET UP</button> <button id="wheel-skip" type="button" hidden>SKIP</button></p>
+    <label>Steering sensitivity <input id="wheel-sense" type="range" min="1.5" max="6" step="0.5"></label>
+    <label>Change gears yourself <input id="wheel-manual" type="checkbox"></label>
   </details>
   <div id="keys">
     <span><b>A D</b> steer</span><span><b>W</b> gas</span>

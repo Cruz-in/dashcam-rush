@@ -105,7 +105,7 @@ export function step(s, input, dt) {
   const limit = s.boosting ? TUNE.boostSpeed : TUNE.maxSpeed;
   // steering into a barrier you are already against does nothing but scrape
   const pinned = Math.abs(s.x) >= WALL && Math.sign(input.steer) === Math.sign(s.x);
-  const controls = { steer: pinned ? 0 : input.steer, gas: input.gas, brake: input.brake, boost: s.boosting, handbrake: input.handbrake };
+  const controls = { steer: pinned ? 0 : input.steer, gas: input.gas, brake: input.brake, boost: s.boosting, handbrake: input.handbrake, gear: input.gear, wheel: input.wheel && !pinned };
   for (let i = 0; i < 4; i++) drive(car, controls, dt / 4, limit, TUNE.cruise);
   car.vf = Math.max(TUNE.minSpeed, car.vf);
   s.v = car.vf;

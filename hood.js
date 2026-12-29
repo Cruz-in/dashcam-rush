@@ -3,6 +3,17 @@ import * as THREE from 'three';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 import { bakeGeometries } from './bake.js';
 
+// The hood's surface, metres in the car. NEAR runs back under the camera so the lens never sees road below it
+// (check: node hood.test.mjs). NOSE is the far end; move it and the lip number in game.js moves too.
+const NEAR = -0.25, NOSE = -1.65, SCREEN = -0.725; // flat from NEAR to the windshield's foot, then falling to the nose
+// across is -1 to 1, z runs NEAR to NOSE
+function hoodPoint(across, z) {
+  const far = Math.max(0, (SCREEN - z) / (SCREEN - NOSE)); // 0 at the windshield, 1 at the nose
+  const crease = 0.022 * Math.exp(-(((Math.abs(across) - 0.55) / 0.07) ** 2));
+  return [across * (2.6 - 0.5 * far) * 0.92, // wide enough for the lens at full stretch
+    0.83 - far * far * 0.13 - across ** 4 * 0.05 + crease, z];
+}
+
 export function createHood(paint) {
   const cabin = new THREE.Group(); // follows the car
   const lean = new THREE.Group();  // pitches and rolls with it; the camera is mounted here
@@ -25,16 +36,10 @@ export function createHood(paint) {
   const glints = new THREE.CanvasTexture(canvas);
   glints.wrapT = THREE.RepeatWrapping;
 
-  const shape = new THREE.PlaneGeometry(1.84, 0.75, 56, 16).rotateX(-Math.PI / 2);
+  const shape = new THREE.PlaneGeometry(2, NEAR - NOSE, 56, 24).rotateX(-Math.PI / 2);
   const p = shape.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i) / 0.92, far = 0.5 - p.getZ(i) / 0.75; // 0 at the windshield, 1 at the nose
-    const crease = 0.022 * Math.exp(-(((Math.abs(x) - 0.55) / 0.07) ** 2));
-    p.setY(i, 0.83 - far * far * 0.13 - x * x * x * x * 0.05 + crease);
-    p.setX(i, x * (2.6 - 0.5 * far)); // wide enough for the lens at full stretch // fills the foot of the picture from edge to edge
-  }
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, ...hoodPoint(p.getX(i), p.getZ(i) + (NEAR + NOSE) / 2));
   shape.computeVertexNormals();
-  shape.translate(0, 0, -1.1);
   const parts = [[shape, paint]];
   // soft shadows are worked out once, on finer triangles
   const tessellate = new TessellateModifier(0.07, 8);

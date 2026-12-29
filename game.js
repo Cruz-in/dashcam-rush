@@ -13,6 +13,7 @@ import { createGlass } from './glass.js';
 import { createSound } from './sound.js';
 import { coat, makeTraffic, MATERIALS } from './cars.js';
 import { platform } from './platform.js';
+import { STEPS, learner, readWheel } from './wheel.js';
 import { BONUS, PAINTS, loadCareer, mission, multiplier, newRun, settle } from './career.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
@@ -427,7 +428,7 @@ const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 // motion blur on the world outside only: nothing in the middle, none on the hood
 const blur = new ShaderPass({
-  uniforms: { tDiffuse: { value: null }, amount: { value: 0 }, lip: { value: 0.215 } },
+  uniforms: { tDiffuse: { value: null }, amount: { value: 0 }, lip: { value: 0.259 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float amount, lip; varying vec2 vUv;
@@ -457,7 +458,7 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.72, 0.55, 0.86);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 const grade = new ShaderPass({
-  uniforms: { lip: { value: 0.215 }, tDiffuse: { value: null }, cells: { value: new THREE.Vector2(640, 360) }, seed: { value: 0 }, wet: { value: 0 }, bump: { value: 0 }, gain: { value: new THREE.Vector3(1, 1, 1) }, gop: { value: 0 }, glitch: { value: 0 }, starve: { value: 0 }, tear: { value: new THREE.Vector3() }, skew: { value: 0 }, lamp: { value: 0 }, glareA: { value: new THREE.Vector3() }, glareB: { value: new THREE.Vector3() }, sweep: { value: new THREE.Vector2() }, lens: { value: 1 }, shine: { value: 1 } },
+  uniforms: { lip: { value: 0.259 }, tDiffuse: { value: null }, cells: { value: new THREE.Vector2(640, 360) }, seed: { value: 0 }, wet: { value: 0 }, bump: { value: 0 }, gain: { value: new THREE.Vector3(1, 1, 1) }, gop: { value: 0 }, glitch: { value: 0 }, starve: { value: 0 }, tear: { value: new THREE.Vector3() }, skew: { value: 0 }, lamp: { value: 0 }, glareA: { value: new THREE.Vector3() }, glareB: { value: new THREE.Vector3() }, sweep: { value: new THREE.Vector2() }, lens: { value: 1 }, shine: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform vec3 glareA, glareB; uniform vec2 sweep; uniform float lip, seed, wet, bump, gop, skew, lamp, glitch, starve, lens, shine; uniform vec3 tear; uniform vec3 gain; uniform vec2 cells; varying vec2 vUv;
@@ -600,7 +601,7 @@ const held = new Set();
 let touchScreen = false; // the player says which, on the first screen
 const $ = (id) => document.getElementById(id);
 addEventListener('keydown', (e) => {
-  if (e.target.closest?.('#settings, #paints, #device') && /^(Space|Enter|Arrow|Home|End|Page)/.test(e.code)) return; // arrows and space work the sliders and switches there
+  if (e.target.closest?.('#settings, #paints, #device, #wheel') && /^(Space|Enter|Arrow|Home|End|Page)/.test(e.code)) return; // arrows and space work the sliders and switches there
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   held.add(e.code);
   if (e.repeat) return;
@@ -635,12 +636,76 @@ for (const button of document.querySelectorAll('[data-key]')) {
 }
 $('pause-button').addEventListener('click', () => pause());
 
+// ---------- steering wheel ----------
+let rig = { map: {}, sensitivity: 3, manual: false }, pedals = null, setup = null, paddleGear = 1;
+try { Object.assign(rig, JSON.parse(platform.get('dashcam-wheel')) || {}); } catch { /* garbled */ }
+const saveRig = () => platform.set('dashcam-wheel', JSON.stringify(rig));
+function findPad() {
+  const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean);
+  return pads.find((p) => /G920|G29|G923|wheel|046d/i.test(p.id)) || pads[0];
+}
+function showRig(text) {
+  const learned = Object.keys(rig.map).length;
+  $('wheel-status').textContent = text || (!findPad() ? 'Plug in the wheel, then press any button on it.' : learned ? 'Wheel ready.' : 'Wheel found. Press SET UP.');
+  $('wheel-setup').textContent = setup ? 'CANCEL' : learned ? 'SET UP AGAIN' : 'SET UP';
+  $('wheel-skip').hidden = !setup;
+}
+function nextStep() {
+  setup.at++;
+  const step = STEPS[setup.at];
+  if (!step) { rig.map = setup.map; setup = null; saveRig(); showRig('Done. Your wheel is ready.'); return; }
+  setup.learn = learner(step[2]);
+  showRig(`${setup.at + 1}/${STEPS.length}: ${step[1]}`);
+}
+$('wheel-setup').addEventListener('click', () => {
+  if (setup) { setup = null; showRig(); return; }
+  if (!findPad()) { showRig(); return; }
+  setup = { at: -1, map: {} };
+  nextStep();
+});
+$('wheel-skip').addEventListener('click', () => setup && nextStep());
+$('wheel-sense').value = rig.sensitivity;
+$('wheel-sense').addEventListener('input', (e) => { rig.sensitivity = Number(e.target.value); saveRig(); });
+$('wheel-manual').checked = rig.manual;
+$('wheel-manual').addEventListener('input', (e) => { rig.manual = e.target.checked; saveRig(); });
+addEventListener('gamepadconnected', () => showRig());
+addEventListener('gamepaddisconnected', () => { setup = null; showRig(); });
+showRig();
+// once a frame: read the wheel, run the setup, and act on its buttons
+function pollWheel(now) {
+  const pad = findPad(), before = pedals;
+  if (setup) {
+    pedals = null;
+    const got = pad && setup.learn(pad, now);
+    if (got) { setup.map[STEPS[setup.at][0]] = got; nextStep(); }
+    return;
+  }
+  pedals = pad ? readWheel(pad, rig.map, rig.sensitivity) : null;
+  if (!pedals || !before) return;
+  if (pedals.pause && !before.pause) {
+    if (running) paused && !countUntil ? resume() : pause();
+    else if (!$('screen').hidden && !document.body.classList.contains('choosing')) start();
+  }
+  if (pedals.up && !before.up) paddleGear = Math.min(6, paddleGear + 1);
+  if (pedals.down && !before.down) paddleGear = Math.max(1, paddleGear - 1);
+}
+
 function readInput() {
   const key = (...codes) => codes.some((c) => held.has(c));
   const steer = (key('KeyD', 'ArrowRight') ? 1 : 0) - (key('KeyA', 'ArrowLeft') ? 1 : 0);
   const brake = key('KeyS', 'ArrowDown');
   // on a touch screen the gas is held for you unless you brake
-  return { steer, gas: key('KeyW', 'ArrowUp') || (touchScreen && !brake), brake, boost: key('ShiftLeft', 'ShiftRight'), handbrake: key('Space') };
+  const input = { steer, gas: key('KeyW', 'ArrowUp') || (touchScreen && !brake), brake, boost: key('ShiftLeft', 'ShiftRight'), handbrake: key('Space') };
+  if (!pedals || !Object.keys(rig.map).length) return input;
+  // keys still work alongside the wheel
+  if (!steer) { input.steer = pedals.steer; input.wheel = !!rig.map.steer; }
+  input.gas = input.gas ? 1 : pedals.gas;
+  input.brake = input.brake ? 1 : pedals.brake;
+  input.boost ||= pedals.boost;
+  input.handbrake ||= pedals.handbrake;
+  // with a stick it is whatever gear the stick is in; with paddles, whatever you last clicked to
+  if (rig.manual) input.gear = pedals.hasStick ? pedals.gear : paddleGear;
+  return input;
 }
 
 // ---------- visual effect settings ----------
@@ -784,6 +849,7 @@ function start() {
   taped = 0;
   bonusUntil = 0;
   run = newRun();
+  paddleGear = 1;
   platform.playing(true);
   toast(touchScreen ? 'ARROWS STEER \u00B7 THE GAS IS ON\nPASS CLOSE TO SCORE' : 'W GAS \u00B7 A D STEER \u00B7 P PAUSE\nPASS CLOSE TO SCORE', 5);
   running = true;
@@ -932,6 +998,8 @@ renderer.setAnimationLoop((now) => {
   const real = (now - last) / 1000, dt = Math.min(real, 0.1);
   last = now;
 
+  pollWheel(now);
+
   if (paused) {
     document.body.classList.remove('playing');
     if (countUntil) countDown(now);
@@ -1036,7 +1104,7 @@ renderer.setAnimationLoop((now) => {
   camera.fov += (76 + 28 * flying * fx.wide - camera.fov) * Math.min(1, 3 * dt);
   camera.updateProjectionMatrix();
   // where the far edge of the hood now falls in the picture
-  grade.uniforms.lip.value = (1 - 0.441 / Math.tan((camera.fov * Math.PI) / 360)) / 2;
+  grade.uniforms.lip.value = (1 - 0.377 / Math.tan((camera.fov * Math.PI) / 360)) / 2;
   blur.uniforms.lip.value = grade.uniforms.lip.value;
   grade.uniforms.cells.value.set(Math.round(360 * camera.aspect), 360);
   grade.uniforms.wet.value = wet && !covered && fx.glass ? 1 : 0;
@@ -1070,7 +1138,8 @@ renderer.setAnimationLoop((now) => {
       d.setHours(23, 47, 0, 0);
       d.setTime(d.getTime() + now);
       $('mode').textContent = running ? 'RUSH-CAM  4:3' : 'PLAY \u25B6';
-      $('speed').textContent = `${String(Math.round(speed * 3.6)).padStart(3, '0')} KM/H`;
+      const gear = running && rig.manual && pedals ? `  ${game.car.neutral ? 'N' : `G${game.car.gear + 1}`}` : '';
+      $('speed').textContent = `${String(Math.round(speed * 3.6)).padStart(3, '0')} KM/H${gear}`;
       const tag = running ? `<span id="dot">\u25CF</span> REC${now < eventUntil ? '\nEVENT LOCK' : ''}` : '--:--';
       if ($('rectag').dataset.tag !== tag) { $('rectag').dataset.tag = tag; $('rectag').innerHTML = tag; }
       const month = d.toLocaleString('en-US', { month: 'short' });
