@@ -12,6 +12,7 @@ export const CAR = {
   settle: 4.5,            // damping of the slide
   carry: 3,             // how fast a sliding car changes direction (lower = floatier)
   most: 0.8,             // furthest sideways (radians)
+  punch: 0.6,               // how hard the engine pulls (lower = slower to build speed)
   braking: 18, coast: 3,  // m/s2 (coasting also gets wind drag)
   heavyFrom: 22, heavyFull: 65, // m/s over which the car grows heavy to turn
   wide: 0.25,             // share of sideways speed lost when fully heavy
@@ -68,7 +69,7 @@ export function drive(c, input, dt, limit, cruise) {
   const slowing = input.brake ? CAR.braking : CAR.coast + c.vf * c.vf * 0.0006;
   // the faster you are, the harder the next km/h is to win
   const air = Math.max(0, Math.min(1, (c.vf - CAR.airFrom) / (limit - CAR.airFrom)));
-  const pull = c.shift ? 0 : PULL[c.gear] * (input.boost ? 1.7 : 1) * (1 - CAR.air * air);
+  const pull = c.shift ? 0 : PULL[c.gear] * CAR.punch * (input.boost ? 1.7 : 1) * (1 - CAR.air * air);
   c.vf = approach(c.vf, target, (target < c.vf ? slowing : pull) * dt);
   const ax = (c.vf - before) / dt;
 

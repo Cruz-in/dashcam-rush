@@ -6,7 +6,7 @@
 <title>Dashcam Rush</title>
 <style>
   * { box-sizing: border-box; margin: 0; }
-  html, body { height: 100%; overflow: hidden; background: #05070d; color: #fff;
+  html, body { -webkit-user-select: none; -webkit-touch-callout: none; height: 100%; overflow: hidden; background: #05070d; color: #fff;
     font: 16px/1.4 system-ui, sans-serif; touch-action: none; user-select: none; }
   canvas { display: block; position: fixed; inset: 0; }
   .hud { position: fixed; pointer-events: none; text-shadow: 0 2px 12px #000; font-variant-numeric: tabular-nums; }
@@ -30,7 +30,7 @@
   #cells::after { content: ''; position: absolute; right: -6px; top: 25%; width: 4px; height: 50%; background: #fff; }
   #cells i { display: block; height: 100%; transform-origin: left; transition: transform .2s;
     background: #fff; -webkit-mask: repeating-linear-gradient(90deg, #000 0 .42em, #0000 .42em .55em); mask: repeating-linear-gradient(90deg, #000 0 .42em, #0000 .42em .55em); }
-  #side { left: 6%; top: 45%; font-size: .65em; line-height: 2.4; }
+  #side { left: 6%; top: 45%; font-size: max(11px, .65em); line-height: 2.4; }
   #side b { background: #fff; color: #000; padding: 0 .3em; text-shadow: none; }
   #focus { left: 50%; top: 45%; width: 9%; height: 9%; transform: translate(-50%, -50%); opacity: .4;
     background: radial-gradient(circle, #fff 0 2px, #0000 3px),
@@ -56,7 +56,7 @@
   #static { left: var(--bar, 0px); width: calc(100% - 2 * var(--bar, 0px)); height: 100%; image-rendering: pixelated; pointer-events: none; display: none; }
   .dead #static { display: block; }
   /* the start and wreck screens are the camcorder's own on-screen menus */
-  body:has(#screen:not([hidden])) #cam :is(#mode, #speed, #rectag, #health, #side, #focus, #warn) { visibility: hidden; }
+  body:has(#screen:not([hidden])) #cam :is(#mode, #speed, #rectag, #health, #side, #focus, #warn, #toast, #points, #bonus) { visibility: hidden; }
   #screen { touch-action: pan-y; position: fixed; top: 0; bottom: 0; left: var(--bar, 0px); right: var(--bar, 0px); overflow: auto;
     display: grid; place-content: safe center; justify-items: center; gap: clamp(6px, 1.8vh, 18px); padding: 4vh 6%; text-align: center;
     font: 700 clamp(12px, min(2.6vh, 3vw), 22px)/1.4 'OCR A Extended', 'Lucida Console', Consolas, monospace; letter-spacing: .06em;
@@ -80,9 +80,9 @@
   button i { display: inline-block; width: .7em; height: .7em; margin-right: .6em; border-radius: 50%; background: #ff2b2b; }
   button:hover, button:focus-visible { background: #fff; color: #0b0a16; text-shadow: none; }
   button:focus-visible { outline: 3px solid #ffcf4a; outline-offset: 4px; }
-  #keys { display: grid; grid-template-columns: repeat(2, auto); gap: .15em 2.2em; text-align: left; font-size: .8em; color: #aeb2d0; }
+  #keys { display: grid; grid-template-columns: repeat(2, auto); gap: .15em 2.2em; text-align: left; font-size: max(11px, .8em); color: #aeb2d0; }
   #keys b { color: #fff; }
-  #hint { font-size: .75em; color: #8d91b0; max-width: 46em; }
+  #hint { font-size: max(11px, .75em); color: #8d91b0; max-width: 46em; }
   #settings { width: min(100%, 36em); }
   #settings summary { cursor: pointer; padding: .3em; }
   #settings summary:hover, #settings summary:focus-visible { color: #ffcf4a; }
@@ -95,7 +95,67 @@
   #count { position: fixed; inset: 0; display: grid; place-content: center; pointer-events: none; color: #fff;
     font: 700 clamp(90px, 30vh, 260px)/1 'OCR A Extended', 'Lucida Console', Consolas, monospace; text-shadow: -6px 0 #ff2bd0b3, 6px 0 #2bffd5b3, 0 0 30px #000; }
   #count[hidden] { display: none; }
-  @media (prefers-reduced-motion: reduce) { h1, .dead #tag { animation: none; } }
+  #points { left: 0; right: 0; top: 7%; text-align: center; line-height: 1.1; }
+  #total { font-size: 1.35em; }
+  #mult { color: #ffcf4a; font-size: max(11px, .7em); }
+  #bonus { left: 0; right: 0; top: 23%; text-align: center; color: #fff; animation: pop .35s ease-out; }
+  #bonus.razor { color: #ffcf4a; font-size: 1.3em; }
+  @keyframes pop { from { transform: scale(1.7); opacity: 0; } }
+  #fx-worth, #fx em { color: #ffcf4a; font-style: normal; }
+  #fx-note { font-size: max(11px, .75em); color: #aeb2d0; padding-top: .5em; }
+  #toast { left: 0; right: 0; top: 68%; text-align: center; color: #ffcf4a; font-size: max(11px, .8em); }
+  #career { width: min(100%, 30em); }
+  #stars { color: #ffcf4a; margin-left: .5em; }
+  #missions { list-style: none; padding: .4em 0; text-align: left; font-size: max(11px, .85em); }
+  #missions li { display: flex; justify-content: space-between; gap: 1em; border-bottom: 1px solid #fff3; padding: .25em 0; }
+  #missions span { color: #aeb2d0; white-space: nowrap; }
+  #paints { display: flex; flex-wrap: wrap; justify-content: center; gap: .5em; }
+  #paints button { width: 3em; height: 2.2em; padding: 0; font-size: max(11px, .8em); letter-spacing: 0; background: var(--paint); border: 2px solid #fff6; }
+  #paints button:disabled { opacity: .45; cursor: default; }
+  #paints button[aria-pressed=true] { border: 3px solid #ffcf4a; }
+  #touch { display: none; }
+  body.touch.playing #touch { display: block; }
+  body.touch #keys, body.touch #hint { display: none; }
+  #touch button { position: fixed; touch-action: none; -webkit-tap-highlight-color: transparent; min-width: 0; padding: 0; border-radius: 20px; color: #fff;
+    font: 700 clamp(11px, 3.6vh, 16px) 'OCR A Extended', Consolas, monospace; letter-spacing: .08em;
+    background: linear-gradient(#ffffff24, #ffffff0a); border: 2px solid #ffffff73; box-shadow: inset 0 0 18px #9a7cff33; transition: transform .06s; }
+  #touch button:active { background: #ffffff59; color: #fff; transform: scale(.95); }
+  /* everything for the thumbs sits in the strips either side of the picture */
+  #touch .pad { position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); width: var(--bar, 0px); display: flex; justify-content: center; align-items: center; gap: 8px; }
+  #touch .pad button { position: static; }
+  #touch .left { left: 0; }
+  #touch .left button { width: calc((var(--bar, 0px) - 20px) / 2); height: 46vh; font-size: 28px; }
+  #touch .right { right: 0; flex-direction: column; }
+  #touch .right button { width: calc(var(--bar, 0px) - 18px); }
+  #touch #boost-button { height: 19vh; min-height: 48px; border-color: #ffcf4a; color: #ffcf4a;
+    background: linear-gradient(to top, #ffcf4a59 var(--charge, 0%), #ffffff0a var(--charge, 0%)); }
+  #touch #boost-button:active { background: #ffcf4a99; }
+  #touch #drift-button { height: 21vh; min-height: 52px; }
+  #touch #brake-button { height: 29vh; min-height: 64px; border-color: #ff5a50; color: #ff8a82; }
+  #touch #pause-button { top: max(8px, env(safe-area-inset-top)); right: 9px; width: calc(var(--bar, 0px) - 18px); height: 44px; }
+  body.touch #side, body.touch #focus { display: none; }
+  /* menus use the whole phone, in two columns that each scroll on their own if they must */
+  .col { display: contents; }
+  body.touch:not(.choosing) #screen { left: 0; right: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); place-content: stretch; gap: 0 4vw;
+    padding: 3vh max(4vw, env(safe-area-inset-right)) 3vh max(4vw, env(safe-area-inset-left)); overflow: hidden; }
+  body.touch:not(.choosing) .col { display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 2.4vh; min-height: 0; overflow: auto; }
+  body.touch h1 { font-size: clamp(30px, 12vh, 70px); }
+  body.touch #screen:has(#stats:not([hidden])) #msg { display: none; }
+  body.touch #stats { grid-template-columns: repeat(2, auto auto); gap: .2em 1.2em; padding: .5em .8em; }
+  body.touch #go { min-width: 60%; min-height: 56px; }
+  body.touch #career, body.touch #settings { width: 100%; }
+  body.touch #paints button { width: 44px; height: 44px; }
+  body.touch #settings summary { min-height: 44px; display: flex; align-items: center; justify-content: center; border: 2px solid #fff5; }
+  body.touch #fx label { min-height: 40px; }
+  body.touch #fx input[type=checkbox] { width: 26px; height: 26px; }
+  body.touch #device button { min-width: 40%; min-height: 64px; }
+  body.choosing #screen :is(#msg, #stats, #go, .extra) { display: none; }
+  body:not(.choosing) #device { display: none; }
+  #device { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+  #device p { width: 100%; opacity: 1; }
+  #rotate { display: none; position: fixed; inset: 0; z-index: 9; place-content: center; text-align: center; padding: 20px; background: #05070d; font: 700 20px 'OCR A Extended', Consolas, monospace; }
+  @media (orientation: portrait) { body.touch #rotate { display: grid; } }
+  @media (prefers-reduced-motion: reduce) { h1, .dead #tag, #bonus { animation: none; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -104,7 +164,7 @@
 } }
 </script>
 </head>
-<body>
+<body class="choosing">
 <div id="cam">
   <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
   <span id="mode" aria-hidden="true">PLAY &#9654;</span>
@@ -117,16 +177,32 @@ AWB
 ISO 800
 F2.0</span>
   <i id="focus"></i>
+  <span id="points"><b id="total">0</b>
+<small id="mult"></small></span>
+  <span id="bonus" role="status" hidden></span>
   <span id="warn" role="status"></span>
+  <span id="toast" role="status" hidden></span>
   <span id="date" aria-hidden="true"></span>
   <span id="timecode" aria-hidden="true">00:00:00:00</span>
 </div>
+<div id="touch">
+  <button type="button" id="pause-button" aria-label="Pause">&#10074;&#10074;</button>
+  <div class="pad left"><button type="button" data-key="ArrowLeft" aria-label="Steer left">&#9664;</button><button type="button" data-key="ArrowRight" aria-label="Steer right">&#9654;</button></div>
+  <div class="pad right"><button type="button" data-key="ShiftLeft" id="boost-button">BOOST</button><button type="button" data-key="Space" id="drift-button">DRIFT</button><button type="button" data-key="KeyS" id="brake-button">BRAKE</button></div>
+</div>
+<div id="rotate">TURN YOUR PHONE SIDEWAYS</div>
 <div id="stall" aria-hidden="true"><b></b></div>
 <b id="count" role="status" hidden></b>
 <canvas id="static" width="320" height="240" aria-hidden="true"></canvas>
 <div id="screen">
+  <div class="col">
   <p id="tag">&#9654; PLAY &middot; TAPE 07</p>
   <h1 id="title">DASHCAM<br>RUSH</h1>
+  <div id="device" role="group" aria-label="What are you playing on?">
+    <p>WHAT ARE YOU PLAYING ON?</p>
+    <button type="button" id="desktop">DESKTOP</button>
+    <button type="button" id="mobile">MOBILE</button>
+  </div>
   <p id="msg">Snow on the freeway, camera rolling. Pass close to score and charge your boost.</p>
   <dl id="stats" hidden>
     <dt>SCORE</dt><dd id="s-score"></dd>
@@ -135,8 +211,16 @@ F2.0</span>
     <dt>BEST</dt><dd id="s-best"></dd>
   </dl>
   <button id="go"><i></i><span id="go-label">DRIVE</span></button>
+  </div>
+  <div class="col extra">
+  <section id="career" aria-label="Missions and paint">
+    <p>MISSIONS <b id="stars"></b></p>
+    <ul id="missions"></ul>
+    <div id="paints" role="group" aria-label="Hood paint"></div>
+  </section>
   <details id="settings">
-    <summary>VISUAL EFFECTS</summary>
+    <summary>VISUAL EFFECTS &middot; SCORE <b id="fx-worth"></b></summary>
+    <p id="fx-note">More effects make it harder to see, and every point is worth more.</p>
     <div id="fx"></div>
     <button id="fx-reset" type="button">RESET</button>
   </details>
@@ -147,7 +231,8 @@ F2.0</span>
     <span><b>M</b> sound</span><span><b>Q</b> less glow</span>
     <span><b>ESC P</b> pause</span>
   </div>
-  <p id="hint">Turn and hold Space to throw the rear out, then countersteer to catch it. Arrows steer too. Touch: hold left or right, two fingers to boost.</p>
+  <p id="hint">Turn and hold Space to throw the rear out, then countersteer to catch it. Arrows steer too.</p>
+  </div>
 </div>
 <script type="module" src="game.js"></script>
 </body>

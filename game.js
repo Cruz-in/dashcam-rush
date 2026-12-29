@@ -12,6 +12,8 @@ import { createSnow } from './snow.js';
 import { createGlass } from './glass.js';
 import { createSound } from './sound.js';
 import { coat, makeTraffic, MATERIALS } from './cars.js';
+import { platform } from './platform.js';
+import { BONUS, PAINTS, loadCareer, mission, multiplier, newRun, settle } from './career.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
@@ -567,12 +569,15 @@ const grade = new ShaderPass({
     void main(){ gl_FragColor = vec4(dashcam(vUv), 1.0); }`,
 });
 composer.addPass(grade);
+let quality = 0; // turned up by adapt() when the machine cannot keep up
 function resize() {
-  const width = Math.min(innerWidth, Math.round((innerHeight * 4) / 3)), bar = Math.floor((innerWidth - width) / 2);
+  // (a phone keeps a strip either side of the picture for the thumbs)
+  const room = document.body.classList.contains('touch') ? innerWidth - 2 * Math.round(Math.min(160, innerWidth * 0.2)) : innerWidth;
+  const width = Math.min(room, Math.round((innerHeight * 4) / 3)), bar = Math.floor((innerWidth - width) / 2);
   renderer.setSize(width, innerHeight);
   renderer.domElement.style.left = `${bar}px`;
   document.documentElement.style.setProperty('--bar', `${bar}px`);
-  composer.setPixelRatio(0.75);
+  composer.setPixelRatio(quality > 1 ? 0.55 : quality ? 0.65 : 0.75);
   composer.setSize(width, innerHeight);
   camera.aspect = width / innerHeight;
   camera.updateProjectionMatrix();
@@ -591,10 +596,11 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ---------- input ----------
-const held = new Set(), touches = new Map();
+const held = new Set();
+let touchScreen = false; // the player says which, on the first screen
 const $ = (id) => document.getElementById(id);
 addEventListener('keydown', (e) => {
-  if (e.target.closest?.('#settings') && /^(Space|Enter|Arrow|Home|End|Page)/.test(e.code)) return; // arrows and space work the sliders and switches there
+  if (e.target.closest?.('#settings, #paints, #device') && /^(Space|Enter|Arrow|Home|End|Page)/.test(e.code)) return; // arrows and space work the sliders and switches there
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
   held.add(e.code);
   if (e.repeat) return;
@@ -607,19 +613,34 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyQ') { fx.glow = fx.glow ? 0 : 1; applyFx(); showFx(); }
   if (running && (e.code === 'Escape' || e.code === 'KeyP')) paused && !countUntil ? resume() : pause();
   if (paused && e.code === 'Enter') resume();
-  if (!running && !$('screen').hidden && (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyR')) start();
+  if (!running && !$('screen').hidden && !document.body.classList.contains('choosing') && (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyR')) start();
 });
 addEventListener('keyup', (e) => held.delete(e.code));
-addEventListener('blur', () => { held.clear(); touches.clear(); });
-addEventListener('pointerdown', (e) => touches.set(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1));
-for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (e) => touches.delete(e.pointerId));
+addEventListener('blur', () => held.clear());
+// desktop or mobile: asked every visit, with the likely answer already picked out
+function choose(mobile) {
+  touchScreen = mobile;
+  document.body.classList.toggle('touch', mobile);
+  document.body.classList.remove('choosing');
+  resize();
+}
+$('desktop').addEventListener('click', () => choose(false));
+$('mobile').addEventListener('click', () => choose(true));
+$(matchMedia('(pointer: coarse)').matches ? 'mobile' : 'desktop').focus();
+// a phone turned upright mid-run waits for you
+matchMedia('(orientation: portrait)').addEventListener('change', (e) => { if (e.matches && touchScreen) pause(); });
+for (const button of document.querySelectorAll('[data-key]')) {
+  button.addEventListener('pointerdown', (e) => { e.preventDefault(); button.setPointerCapture(e.pointerId); held.add(button.dataset.key); });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(type, () => held.delete(button.dataset.key));
+}
+$('pause-button').addEventListener('click', () => pause());
 
 function readInput() {
   const key = (...codes) => codes.some((c) => held.has(c));
-  let steer = (key('KeyD', 'ArrowRight') ? 1 : 0) - (key('KeyA', 'ArrowLeft') ? 1 : 0);
-  const sides = [...touches.values()];
-  if (!steer && sides.length) steer = sides[0]; // first finger steers, a second one boosts
-  return { steer, gas: key('KeyW', 'ArrowUp'), brake: key('KeyS', 'ArrowDown'), boost: key('ShiftLeft', 'ShiftRight') || sides.length > 1, handbrake: key('Space') };
+  const steer = (key('KeyD', 'ArrowRight') ? 1 : 0) - (key('KeyA', 'ArrowLeft') ? 1 : 0);
+  const brake = key('KeyS', 'ArrowDown');
+  // on a touch screen the gas is held for you unless you brake
+  return { steer, gas: key('KeyW', 'ArrowUp') || (touchScreen && !brake), brake, boost: key('ShiftLeft', 'ShiftRight'), handbrake: key('Space') };
 }
 
 // ---------- visual effect settings ----------
@@ -632,10 +653,13 @@ const EFFECTS = {
 };
 const fx = Object.fromEntries(Object.entries(EFFECTS).map(([key, [, on]]) => [key, on]));
 try {
-  const saved = JSON.parse(localStorage.getItem('dashcam-fx')) || {};
+  const saved = JSON.parse(platform.get('dashcam-fx')) || {};
   for (const key in fx) if (typeof saved[key] === typeof fx[key]) fx[key] = saved[key];
-} catch { /* storage blocked or garbled */ }
+} catch { /* garbled */ }
 function applyFx() {
+  const worth = `\u00D7${multiplier(fx).toFixed(2)}`;
+  $('fx-worth').textContent = worth;
+  $('mult').textContent = worth;
   bloom.strength = 0.72 * fx.glow;
   onGlass.enabled = fx.glass;
   snow.points.visible = weather === 'snow' && fx.falling;
@@ -651,32 +675,94 @@ function showFx() {
     else Object.assign(input, { type: 'checkbox', checked: fx[key] });
     input.addEventListener('input', () => {
       fx[key] = slider ? Number(input.value) : input.checked;
-      try { localStorage.setItem('dashcam-fx', JSON.stringify(fx)); } catch { /* storage blocked */ }
+      platform.set('dashcam-fx', JSON.stringify(fx));
       applyFx();
     });
-    row.append(label, input);
+    const name = document.createElement('span');
+    name.textContent = label;
+    if (BONUS[key]) {
+      const pay = document.createElement('em');
+      pay.textContent = ` +${Math.round(BONUS[key] * 100)}%`;
+      name.append(pay);
+    }
+    row.append(name, input);
     return row;
   }));
 }
 $('fx-reset').addEventListener('click', () => {
   for (const key in fx) fx[key] = EFFECTS[key][1];
-  try { localStorage.removeItem('dashcam-fx'); } catch { /* storage blocked */ }
+  platform.set('dashcam-fx', JSON.stringify(fx));
   showFx();
   applyFx();
 });
 showFx();
 applyFx();
 
+// ---------- missions and paint ----------
+let career = loadCareer(platform.get('dashcam-career')), run = newRun(), toastUntil = 0, bonusUntil = 0;
+// the pop-up for a close pass
+function callOut({ points, razor, combo }) {
+  const el = $('bonus');
+  el.textContent = `${razor ? 'RAZOR CLOSE!' : 'CLOSE CALL'}${combo > 1 ? `  \u00D7${combo}` : ''}\n+${points}`;
+  el.classList.toggle('razor', razor);
+  el.hidden = false;
+  el.style.animation = 'none';
+  void el.offsetWidth; // so a second pass pops again
+  el.style.animation = '';
+  bonusUntil = performance.now() + 1300;
+}
+const keep = () => platform.set('dashcam-career', JSON.stringify(career));
+function toast(text, seconds = 3) {
+  $('toast').textContent = text;
+  toastUntil = performance.now() + seconds * 1000;
+}
+function showCareer() {
+  $('stars').textContent = `\u2605 ${career.stars}`;
+  $('missions').replaceChildren(...career.active.map((index) => {
+    const m = mission(index, run), item = document.createElement('li'), count = document.createElement('span');
+    count.textContent = `${m.have}/${m.need}`;
+    item.append(m.text, count);
+    return item;
+  }));
+  $('paints').replaceChildren(...PAINTS.map(([name, color, stars], i) => {
+    const b = document.createElement('button'), open = career.stars >= stars;
+    b.type = 'button';
+    b.disabled = !open;
+    b.textContent = open ? '' : `\u2605${stars}`;
+    b.title = open ? `${name} paint` : `${name} paint: needs ${stars} stars`;
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-pressed', career.paint === i);
+    b.style.setProperty('--paint', `#${color.toString(16).padStart(6, '0')}`);
+    b.addEventListener('click', () => { career.paint = i; keep(); wear(); showCareer(); $('paints').children[i].focus(); });
+    return b;
+  }));
+}
+function wear() {
+  hoodPaint.color.setHex(PAINTS[career.paint][1]);
+  lastTick = -1;
+}
+function score() {
+  Object.assign(run, { km: game.dist / 1000, score: game.score, kmh: Math.max(run.kmh, game.v * 3.6) });
+  const done = settle(career, run);
+  if (!done.length) return;
+  keep();
+  toast(`\u2605 MISSION COMPLETE\n${done.join('\n')}`);
+  sound.beep();
+}
+wear();
+showCareer();
+platform.onMute((on) => sound.silence(on));
+
 // ---------- game loop ----------
 let game = createGame(), running = false, shake = 0;
 const meshes = new Map(); // traffic car -> { mesh, key }
 let best = 0;
-try { best = Number(localStorage.getItem('gapshot-best')) || 0; } catch { /* storage blocked */ }
+best = Number(platform.get('gapshot-best')) || 0;
 function start() {
   eventUntil = 0;
   // the recorder's hiccups count from the start of the run, not from when the page opened
   const began = performance.now();
-  stallAt = began + rand(5000, 13000); tearAt = began + rand(1500, 5000); dropAt = began + rand(6000, 13000);
+  stallAt = began + rand(30000, 40000); tearAt = began + rand(20000, 25000); dropAt = began + rand(40000, 50000);
   stallEnd = tearEnd = dropEnd = 0;
   life.fill(0);
   glass.clear();
@@ -684,6 +770,10 @@ function start() {
   meshes.clear();
   game = createGame();
   taped = 0;
+  bonusUntil = 0;
+  run = newRun();
+  platform.playing(true);
+  toast(touchScreen ? 'ARROWS STEER \u00B7 THE GAS IS ON\nPASS CLOSE TO SCORE' : 'W GAS \u00B7 A D STEER \u00B7 P PAUSE\nPASS CLOSE TO SCORE', 5);
   running = true;
   $('screen').hidden = true;
   $('go').blur();
@@ -712,7 +802,6 @@ function pause() {
   paused = true;
   countUntil = 0;
   held.clear();
-  touches.clear();
   // hold a clean picture of where you are, not a half torn one
   grade.uniforms.tear.value.set(0, 0, 0);
   grade.uniforms.starve.value = grade.uniforms.glitch.value = 0;
@@ -720,9 +809,11 @@ function pause() {
   lastTick = -1;
   $('tag').textContent = '\u275A\u275A PAUSED';
   $('title').textContent = 'PAUSED';
-  $('msg').textContent = 'Tape stopped. Press Esc or P to carry on.';
+  $('msg').textContent = touchScreen ? 'Tape stopped. Tap RESUME to carry on.' : 'Tape stopped. Press Esc or P to carry on.';
   $('go-label').textContent = 'RESUME';
   showStats(game.score > best);
+  showCareer();
+  platform.playing(false);
   $('count').hidden = true;
   $('screen').hidden = false;
   // fade the driving out, so only the beeps are heard on the countdown
@@ -749,21 +840,25 @@ function countDown(now) {
   paused = false;
   countUntil = 0;
   $('count').hidden = true;
+  platform.playing(true);
 }
 
 function end() {
+  platform.playing(false);
   running = false;
   shake = 1;
   sound.wreck();
   const record = game.score > best;
   if (record) {
     best = game.score;
-    try { localStorage.setItem('gapshot-best', String(Math.floor(best))); } catch { /* storage blocked */ }
+    platform.set('gapshot-best', String(Math.floor(best)));
+    platform.happy();
   }
   $('tag').textContent = '\u25A0 SIGNAL LOST';
   $('title').textContent = 'WRECKED';
   $('msg').textContent = record ? 'New best run on this tape.' : 'The recording ends here.';
   showStats(record);
+  showCareer();
   $('go-label').textContent = 'RECORD AGAIN';
   setTimeout(() => { if (!running) $('screen').hidden = false; }, 700);
 }
@@ -801,19 +896,40 @@ function drawStatic(now) {
   noise.putImageData(grain, 0, 0);
 }
 
+// a machine that cannot keep up gets a softer picture, a step at a time (it stays that way)
+let slow = 0, frames = 0;
+function adapt(seconds) {
+  if (document.hidden || seconds > 0.5) return; // a hitch or a sleeping tab says nothing
+  slow += seconds;
+  if (++frames < 90) return;
+  if (slow / frames > 1 / 40 && quality < 2) {
+    quality++;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, quality > 1 ? 0.7 : 0.9));
+    composer.setPixelRatio(quality > 1 ? 0.55 : 0.65);
+    bloom.enabled = quality < 2;
+    resize();
+  }
+  slow = frames = 0;
+}
 let last = performance.now(), travelled = 0, crossed = -1, taped = 0; // seconds of this run on the tape
 renderer.setAnimationLoop((now) => {
-  const dt = Math.min((now - last) / 1000, 1 / 30);
+  const real = (now - last) / 1000, dt = Math.min(real, 0.1);
   last = now;
 
   if (paused) {
+    document.body.classList.remove('playing');
     if (countUntil) countDown(now);
     if (lastTick === -1) { composer.render(); lastTick = 0; }
     return;
   }
 
   if (running) {
-    for (const event of step(game, readInput(), dt)) {
+    adapt(real);
+    // the car and traffic always move in small steps, however slow the picture is
+    game.mult = multiplier(fx);
+    const input = readInput(), steps = Math.max(1, Math.ceil(dt * 60 - 0.05));
+    for (let i = 0; i < steps && running; i++) for (const event of step(game, input, dt / steps)) {
+      if (event.type === 'near') { run.near++; run.combo = Math.max(run.combo, game.combo); callOut(event); }
       sound.event(event);
       if (event.type === 'crash') end();
       if (event.type === 'bump') { // harder hits shake and thud more
@@ -828,6 +944,13 @@ renderer.setAnimationLoop((now) => {
   }
 
   const speed = running ? game.v : 0;
+  if (running) score();
+  const total = Math.floor(game.score).toLocaleString('en-US');
+  if ($('total').textContent !== total) $('total').textContent = total;
+  if (!$('bonus').hidden && now > bonusUntil) $('bonus').hidden = true;
+  if (running && touchScreen) $('boost-button').style.setProperty('--charge', `${Math.round(game.boost * 100)}%`);
+  if ($('toast').hidden !== now > toastUntil) $('toast').hidden = now > toastUntil;
+  document.body.classList.toggle('playing', running);
   if (running && game.onShoulder) shake = Math.max(shake, game.camping ? 0.3 : 0.1); // the rumble strip
   let warning = '';
   if (running && game.onShoulder) warning = game.camping ? 'GET OFF THE SHOULDER' : `SHOULDER ${game.shoulder.toFixed(1)}s`;

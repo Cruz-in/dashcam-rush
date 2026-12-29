@@ -27,6 +27,7 @@ export const TUNE = {
   lineBack: 0.8,        // seconds earned back for each second off it
   lineDrain: 0.035,     // health lost per second on a line once it has run out (the shoulder is worse)
   nearGap: 1.2,         // side gap that counts as a near miss
+  razorGap: 0.45,       // closer than this pays double
   damage: 0.01,         // health lost per m/s of impact (1 = the whole bar)
   nearSpeed: 36,        // must be going at least this fast
   comboTime: 3,         // seconds to chain the next near miss
@@ -48,7 +49,7 @@ export const windOnGlass = (speed) => 1.9 * (Math.min(1, speed / 75)) ** 1.3;
 export function createGame(rng = Math.random) {
   const s = {
     rng, x: LANES[1], vx: 0, v: TUNE.cruise, car: createCar(TUNE.cruise), dist: 0, score: 0, combo: 0, comboLeft: 0,
-    boost: 0.3, boosting: false, health: 1, hurt: 0, crashed: false, cars: [],
+    mult: 1, boost: 0.3, boosting: false, health: 1, hurt: 0, crashed: false, cars: [],
   };
   const spacing = (TUNE.to - TUNE.from) / TUNE.traffic; // evenly spread, a little ragged
   for (let i = 0; i < TUNE.traffic; i++) {
@@ -110,7 +111,7 @@ export function step(s, input, dt) {
   s.v = car.vf;
   s.vx = car.vx;
   s.dist += s.v * dt;
-  s.score += s.v * dt * 0.1;
+  s.score += s.v * dt * 0.1 * s.mult; // mult: what the camera effects switched on are worth
   s.x += s.vx * dt;
 
   if (Math.abs(s.x) > WALL || pinned) {
@@ -212,10 +213,10 @@ export function step(s, input, dt) {
       if (side < TUNE.nearGap && s.v >= TUNE.nearSpeed && Math.abs(s.x) <= LANES[LANES.length - 1]) {
         s.combo++;
         s.comboLeft = TUNE.comboTime;
-        const points = 50 * s.combo;
+        const razor = side < TUNE.razorGap, points = Math.round(50 * s.combo * (razor ? 2 : 1) * s.mult);
         s.score += points;
         s.boost = Math.min(1, s.boost + 0.12);
-        events.push({ type: 'near', points, side: Math.sign(c.x - s.x) });
+        events.push({ type: 'near', points, razor, combo: s.combo, side: Math.sign(c.x - s.x) });
       }
     }
     if (c.loose > 0 || c.spun) {

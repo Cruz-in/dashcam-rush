@@ -41,4 +41,6 @@ W gas, S brake, A/D steer, Space handbrake, Shift boost, M sound, T snow / rain 
 
 Only the handbrake breaks the rear loose; countersteer to catch it. Hitting a car costs health, more the faster the hit, and the run ends when the thin bar at the top left is empty. The dashcam stutters, tears and drops bitrate now and then on purpose: its warnings on screen mean it is the camera, not your computer.
 
+Missions earn stars and stars unlock hood paint (`career.js`, check with `node career.test.mjs`). On CrazyGames or localhost `platform.js` loads their SDK; anywhere else it does nothing.
+
 Ideas for next: more player cars, police chase, day and rain toggles, two-player ghost race, leaderboard.

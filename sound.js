@@ -40,7 +40,7 @@ function squealLoop(rate, seconds = 3) {
 }
 
 export function createSound(given) {
-  let ctx, noise, out, tape, mic, dry, outside, echo, layer, muted = false;
+  let ctx, noise, out, tape, mic, dry, outside, echo, layer, muted = false, silenced = false;
   let chirpEnd = 0, chirpNext = 0, diedAt = 0, was = { wipe: 0 }, scraping = 0, hornAt = 0, rainAt = 0, rushAt = 0, rattleAt = 0, rumbleAt = 0, passed = new WeakMap();
 
   const make = (type, settings = {}) => {
@@ -65,7 +65,7 @@ export function createSound(given) {
 
     // everything -> mic -> a 2000s handheld camcorder: a tiny muffled microphone, automatic gain that
     // pumps, coarse digital crunch, a tape that wobbles -> speaker
-    out = gain(muted ? 0 : VOLUME);
+    out = gain(muted || silenced ? 0 : VOLUME);
     mic = gain(0.3);
     const steps = make('WaveShaper', { curve: Float32Array.from({ length: 4096 }, (_, i) => Math.round((i / 2047.5 - 1) * 64) / 64) });
     tape = make('Delay', { delayTime: 0.006 });
@@ -152,7 +152,8 @@ export function createSound(given) {
     chain(s, f, envelope(level, attack, seconds, t, into));
     s.start(t, Math.random() * 1.2); s.stop(t + seconds + 0.02);
   }
-  const ready = () => ctx && !muted;
+  const ready = () => ctx && !muted && !silenced;
+  const level = () => { if (out) out.gain.value = muted || silenced ? 0 : VOLUME; };
 
   function crash(damage, side = 0) {
     const into = pan(side * 0.5), big = clamp(damage * 5, 0.5, 2.4);
@@ -192,7 +193,8 @@ export function createSound(given) {
     },
     get ctx() { return ctx; },
     get out() { return out; },
-    mute() { muted = !muted; if (out) out.gain.value = muted ? 0 : VOLUME; },
+    mute() { muted = !muted; level(); },
+    silence(on) { silenced = on; level(); }, // the site's mute, which M cannot undo
     hide(hidden) { if (ctx && !given) hidden ? ctx.suspend() : ctx.resume(); },
 
     // called every frame
